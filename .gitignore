@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest-*/
+pytest-cache-files-*/
+*.db
+storage/documents/**
+storage/temp/**
+!storage/documents/.gitkeep
+!storage/temp/.gitkeep
