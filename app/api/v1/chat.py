@@ -33,7 +33,7 @@ def get_chat_service(
     return RagChatService(db, embeddings, chat)
 
 
-@router.post("/ask", response_model=AskResponse, summary="Ask a question about indexed documents", description="Retrieve relevant chunks, generate a locally hosted answer with citations, and record Ollama token usage. Anonymous; no authentication is configured.")
+@router.post("/ask", response_model=AskResponse, summary="Ask a question about indexed documents", description="Search active chunks using the requested dense, BM25, or hybrid mode, optionally rerank with the local cross-encoder, assemble cited context, and generate a locally hosted answer. The response includes the query/search trace and token usage. Anonymous; no authentication is configured.")
 def ask_question(request: AskRequest, service: RagChatService = Depends(get_chat_service)):
     """Answer a question from indexed content and return source citations and usage."""
     try:

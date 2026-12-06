@@ -190,7 +190,7 @@ def delete_document_index(document_id: int, service: IndexingService = Depends(g
     return {"document_id": document_id, "deleted_generations": service.delete_index(document_id)}
 
 
-@router.post("/search", response_model=SearchResponse, summary="Search indexed chunks", description="Embed a query with the configured local model and return the nearest active chunks for that model.")
+@router.post("/search", response_model=SearchResponse, summary="Search indexed chunks", description="Search active current-version chunks with dense cosine retrieval, full-corpus BM25 lexical retrieval, or hybrid reciprocal-rank fusion. Optionally rerank the candidates with the configured local cross-encoder. BM25 does not embed the query; score_type identifies the returned score.")
 def search_index(request: SearchRequest, service: IndexingService = Depends(get_indexing_service)):
     """Return ranked chunks with document and version provenance."""
     try:

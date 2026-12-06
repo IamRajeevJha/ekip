@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 620" role="img" aria-labelledby="title desc">
+  <title id="title">Enterprise RAG system architecture</title>
+  <desc id="desc">User and administrator browser flows through Streamlit or Swagger into FastAPI services, local model providers, file storage, and a relational database with pgvector.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#526581"/></marker>
+    <style>
+      .box{rx:14;stroke-width:2}.client{fill:#eef4ff;stroke:#5276b8}.api{fill:#e8f4f1;stroke:#39816f}.service{fill:#fff4df;stroke:#c18a2d}.store{fill:#f3edff;stroke:#8060aa}.model{fill:#e8f4ff;stroke:#4285a5}
+      .head{font:700 19px 'Segoe UI',Arial;fill:#172b4d}.label{font:15px 'Segoe UI',Arial;fill:#263b58}.small{font:13px 'Segoe UI',Arial;fill:#475b75}.arrow{stroke:#526581;stroke-width:2.5;fill:none;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="1280" height="620" rx="18" fill="#fbfcfe"/>
+  <text x="40" y="45" class="head" font-size="26">Enterprise RAG · system architecture</text>
+
+  <rect x="40" y="205" width="190" height="150" class="box client"/>
+  <text x="62" y="242" class="head">People</text>
+  <text x="62" y="275" class="label">User: asks questions</text>
+  <text x="62" y="302" class="label">Admin: manages content</text>
+  <text x="62" y="329" class="small">No authentication in prototype</text>
+
+  <rect x="285" y="175" width="230" height="210" class="box client"/>
+  <text x="310" y="213" class="head">Web interfaces</text>
+  <text x="310" y="248" class="label">Streamlit User / Admin tabs</text>
+  <text x="310" y="278" class="label">Swagger UI / ReDoc</text>
+  <text x="310" y="318" class="small">Upload, preview, inspect, ask</text>
+  <text x="310" y="342" class="small">Answers, citations, RAG trace</text>
+
+  <rect x="570" y="155" width="240" height="250" class="box api"/>
+  <text x="596" y="195" class="head">FastAPI · /api/v1</text>
+  <text x="596" y="233" class="label">Documents + versions</text>
+  <text x="596" y="261" class="label">Extraction + chunking</text>
+  <text x="596" y="289" class="label">Indexing + search</text>
+  <text x="596" y="317" class="label">Chat + metrics</text>
+  <text x="596" y="357" class="small">OpenAPI schema drives Swagger</text>
+
+  <rect x="865" y="92" width="360" height="185" class="box service"/>
+  <text x="890" y="130" class="head">Document ingestion</text>
+  <text x="890" y="163" class="label">PDF / DOCX / text extraction</text>
+  <text x="890" y="191" class="label">Configured chunking strategy</text>
+  <text x="890" y="219" class="label">EmbeddingProvider → document vectors</text>
+  <text x="890" y="251" class="small">Preview and stage timings exposed to Admin</text>
+
+  <rect x="865" y="320" width="360" height="185" class="box service"/>
+  <text x="890" y="358" class="head">Question answering</text>
+  <text x="890" y="391" class="label">Dense · BM25 · Hybrid RRF</text>
+  <text x="890" y="419" class="label">Optional local cross-encoder reranker</text>
+  <text x="890" y="447" class="label">Context → local chat model → citations</text>
+  <text x="890" y="479" class="small">Trace, latency, and token usage</text>
+
+  <rect x="80" y="455" width="310" height="115" class="box store"/>
+  <text x="105" y="490" class="head">Persistence</text>
+  <text x="105" y="521" class="label">Local file storage · source documents</text>
+  <text x="105" y="548" class="label">SQLite or PostgreSQL + pgvector</text>
+
+  <rect x="450" y="455" width="330" height="115" class="box model"/>
+  <text x="475" y="490" class="head">Local model runtime</text>
+  <text x="475" y="521" class="label">Ollama embeddings + chat generation</text>
+  <text x="475" y="548" class="label">Optional cached sentence-transformers model</text>
+
+  <path d="M230 280 H285" class="arrow"/><path d="M515 280 H570" class="arrow"/>
+  <path d="M810 225 H865" class="arrow"/><path d="M810 330 H840 V412 H865" class="arrow"/>
+  <path d="M925 277 V295 H720 V455" class="arrow"/>
+  <path d="M1000 505 V535 H780" class="arrow"/>
+  <path d="M865 225 H825 V480 H390" class="arrow"/>
+</svg>

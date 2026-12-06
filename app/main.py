@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.router import api_router
 from app.core.database import init_db
@@ -17,7 +19,46 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Enterprise RAG Document Management", version="1.0.0", lifespan=lifespan)
+description = """A local-first document question-answering service. Upload or seed documents, inspect extraction and chunks, index them with local embeddings, then retrieve grounded answers with citations and a visible RAG trace.
+
+### Architecture
+
+![Enterprise RAG architecture](/docs/assets/architecture.svg)
+
+[Open the architecture diagram](/docs/assets/architecture.svg)
+
+### User interaction
+
+![Admin and user interaction flows](/docs/assets/user-interaction.svg)
+
+[Open the user interaction diagram](/docs/assets/user-interaction.svg)
+
+### Retrieval modes
+
+- **dense** — query embedding and cosine similarity.
+- **bm25** — full active-document text search; the query is not embedded.
+- **hybrid** — independent dense and BM25 result lists fused with reciprocal rank fusion.
+- Optional **cross_encoder** reranking can reorder results from any search mode when its local model is installed and cached.
+
+Use `search_type` and `reranker` in chat and indexing search requests. The API exposes retrieved score types, candidates, citations, and execution traces. The prototype has no authentication; use only in a trusted environment.
+"""
+
+openapi_tags = [
+    {"name": "documents", "description": "Upload, version, list, update, and remove source documents and their metadata."},
+    {"name": "chunking", "description": "Extract and preview document chunks; choose per-document chunking strategies and settings."},
+    {"name": "indexing", "description": "Generate embeddings, inspect indexes, and search with dense, BM25, or hybrid retrieval. Optional cross-encoder reranking is configurable per request."},
+    {"name": "chat", "description": "Ask grounded questions, receive citations and RAG traces, generate suggestions, and inspect usage metrics."},
+]
+
+app = FastAPI(
+    title="Enterprise RAG Document Management", version="1.0.0",
+    description=description, openapi_tags=openapi_tags, lifespan=lifespan,
+)
+app.mount(
+    "/docs/assets",
+    StaticFiles(directory=Path(__file__).resolve().parents[1] / "docs" / "assets"),
+    name="documentation-assets",
+)
 app.include_router(api_router, prefix="/api/v1")
 
 
