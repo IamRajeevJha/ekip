@@ -40,4 +40,4 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The GitHub Actions workflow runs these tests automatically for pushes and pull requests.
+The GitHub Actions workflow runs these tests automatically for pushes and pull requests, and can also be started manually from the **Actions** tab. Each test name appears in the job log; the run summary shows total, passed, failed, and skipped counts. The JUnit XML report is available as the `api-test-results` artifact.
