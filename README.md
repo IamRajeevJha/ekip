@@ -57,6 +57,10 @@ Chunking algorithms use a strategy interface in `app/services/chunking_strategie
 
 Module 3 persists indexed chunks and their embeddings in PostgreSQL with pgvector. It uses a local Ollama model by default through an `EmbeddingProvider` interface. Configure `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_TIMEOUT_SECONDS`, `EMBEDDING_BATCH_SIZE`, and `EMBEDDING_KEEP_ALIVE` in `.env`; changing the model creates a separate index generation, and search only returns vectors compatible with the currently configured model revision and dimensions.
 
+### Bundled sample data
+
+The repository includes a fictional handbook at `resources/sample_employee_handbook.md`. On API startup, the app adds and indexes this document when the database has no active documents and the configured local embedding model is available. If Ollama is unavailable, the document is still uploaded and can be indexed later from Admin. Set `SEED_SAMPLE_DATA=false` to disable first-run seeding. The sample contains no real company or employee data.
+
 The implemented RAG path is document extraction → chunking → local dense embeddings → pgvector storage → query embedding → cosine retrieval → context assembly → local answer with source citations. Hybrid keyword/vector search and reranking are not implemented in this module yet.
 
 ### Install and run the local model

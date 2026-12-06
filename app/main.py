@@ -6,12 +6,14 @@ from fastapi.responses import JSONResponse
 from app.api.v1.router import api_router
 from app.core.database import init_db
 from app.core.exceptions import DocumentNotFoundError, DuplicateDocumentError, InvalidDocumentError, StorageError
+from app.services.sample_data_service import seed_sample_data
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize database tables when the application starts."""
     init_db()
+    seed_sample_data()
     yield
 
 

@@ -236,6 +236,7 @@ Acceptance:
 - During ingestion, display the extracted chunk preview before indexing. After embedding, show chunk content, strategy metadata, model/dimensions, stage durations, and a short embedding-vector preview.
 - Provide a Streamlit interface with two tabs only: User for suggested questions and Q&A; Admin for upload/index/delete operations and usage metrics. Both tabs are unauthenticated in this prototype.
 - CI must test chat with fake embedding/chat providers and must not download or invoke local models.
+- Bundle fictional sample content under `resources/` and add/index it on startup when no active documents exist; skip seeding for a non-empty database and allow disabling it through configuration.
 
 Acceptance:
 

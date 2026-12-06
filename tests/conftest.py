@@ -28,6 +28,7 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(settings, "storage_root", tmp_path / "storage")
     monkeypatch.setattr(settings, "duplicate_policy", "reject")
+    monkeypatch.setattr(settings, "seed_sample_data", False)
     monkeypatch.setattr(main_module, "init_db", lambda: None)
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as test_client:

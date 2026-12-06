@@ -74,6 +74,7 @@ Module 1 owns document and version lifecycle. It does not own text extraction, O
 - Generate suggested questions from active indexed content and persist anonymous conversation turns with bounded history for continuity.
 - Record question status, model/revision, retrieved source metadata, prompt/completion tokens, and latency. Expose aggregate metrics by model and recent activity.
 - Provide a Streamlit UI with exactly two tabs: User for suggestions and cited Q&A; Admin for document upload, indexing/deletion, and token/latency metrics. Authentication is intentionally omitted for this local prototype.
+- Bundle fictional sample knowledge under `resources/` and seed/index it on first startup when the database is empty, so the UI is usable immediately. Allow disabling seed data with configuration and do not overwrite an existing knowledge base.
 
 ## Local Embedding Research and Decision
 
