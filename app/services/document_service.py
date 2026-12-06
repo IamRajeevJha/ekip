@@ -1,12 +1,14 @@
 import json
 from pathlib import Path
 
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.exceptions import DocumentNotFoundError, DuplicateDocumentError
 from app.models.document import Document, DocumentStatus
 from app.models.document_version import DocumentVersion
+from app.models.document_index import DocumentIndex
 from app.repositories.document_repository import DocumentRepository
 from app.services.file_processing_service import FileProcessingService
 from app.services.storage_service import StorageService
@@ -72,6 +74,10 @@ class DocumentService:
             self.repo.add_version(DocumentVersion(document_id=document_id, version_number=number, file_name=filename, file_type=extension.lstrip("."), file_size=size, checksum=checksum, storage_key=key))
             document.current_version = number
             document.status = DocumentStatus.UPLOADED
+            self.db.execute(update(DocumentIndex).where(
+                DocumentIndex.document_id == document_id,
+                DocumentIndex.is_active.is_(True),
+            ).values(is_active=False, status="SUPERSEDED"))
             self.db.commit()
             return self.get(document_id)
         except Exception:
@@ -82,6 +88,8 @@ class DocumentService:
     def delete(self, document_id: int):
         """Delete a document, its version records, and its stored files."""
         document = self.get(document_id)
+        for generation in self.db.scalars(select(DocumentIndex).where(DocumentIndex.document_id == document_id)).all():
+            self.db.delete(generation)
         for version in document.versions:
             self.storage.delete(version.storage_key)
         self.repo.delete(document)

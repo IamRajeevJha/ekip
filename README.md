@@ -53,6 +53,41 @@ Both chunking endpoints return the chosen strategy, total chunk count, chunk tex
 
 Chunking algorithms use a strategy interface in `app/services/chunking_strategies.py`. To add a strategy, implement `ChunkingStrategy.split(text, options)` and register the instance with `ChunkingService.register_strategy`; the strategy catalog and API then recognize its name without adding dispatch logic to the service.
 
+## Module 3: Local Embeddings and Vector Search
+
+Module 3 persists indexed chunks and their embeddings in PostgreSQL with pgvector. It uses a local Ollama model by default through an `EmbeddingProvider` interface. Configure `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_TIMEOUT_SECONDS`, `EMBEDDING_BATCH_SIZE`, and `EMBEDDING_KEEP_ALIVE` in `.env`; changing the model creates a separate index generation, and search only returns vectors compatible with the currently configured model revision and dimensions.
+
+### Install and run the local model
+
+Install Ollama on the laptop, start its local service, then download the configured model once:
+
+```powershell
+ollama pull embeddinggemma
+```
+
+The application generates document and query embeddings locally. Model weights are downloaded separately; document text is not sent to a cloud embedding provider by default. Set `EMBEDDING_MODEL` in `.env` to switch models.
+
+### Validate with real documents and the model
+
+This opt-in smoke test converts the repository's actual architecture and requirements content into temporary PDF and DOCX files, then extracts, chunks, embeds, persists, and searches them using the configured local model. It uses a temporary SQLite database and storage folder, so it does not alter your application database.
+
+```powershell
+python scripts/validate_local_indexing.py
+```
+
+The script reports the model/revision, vector dimensions, indexing time, and checks that distinctive queries retrieve the expected source document. GitHub Actions uses fake embeddings so CI does not download or start a model.
+
+The latest executed model and retrieval evidence is recorded in [docs/module3-local-validation.md](docs/module3-local-validation.md).
+
+### API endpoints
+
+- `POST /api/v1/indexing/documents/{document_id}` indexes the current document version. Repeating the same request and configuration is idempotent.
+- `GET /api/v1/indexing/documents/{document_id}/status` returns the latest generation, model identity, progress, and failures.
+- `DELETE /api/v1/indexing/documents/{document_id}` removes all of the document's chunk and vector generations.
+- `POST /api/v1/indexing/search` embeds a query locally and returns ranked chunks with document/version provenance.
+
+For PostgreSQL vector persistence, start the included pgvector-enabled service with `docker compose up -d postgres`, configure `.env` from `.env.example`, and start the API. SQLite is used by the automated test suite and the local-model smoke test; PostgreSQL/pgvector integration requires Docker Desktop to be running.
+
 ### Run API tests
 
 Install development dependencies and run the same test suite used by GitHub Actions:
@@ -63,3 +98,7 @@ python -m pytest -q
 ```
 
 The GitHub Actions workflow runs these tests automatically for pushes and pull requests, and can also be started manually from the **Actions** tab. Each test name appears in the job log; the run summary shows total, passed, failed, and skipped counts. The JUnit XML report is available as the `api-test-results` artifact.
+
+### Postman collection
+
+Import the collection and environment JSON files from `postman/` into Postman, then select **Enterprise RAG - Local**. Start the API before sending requests. The upload requests need a local file selected in their form-data `file` field; a successful single-file upload saves `documentId` and `versionNumber` in the active environment for the remaining requests.

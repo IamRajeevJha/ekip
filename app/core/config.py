@@ -10,6 +10,12 @@ class Settings(BaseSettings):
     max_upload_size: int = 50 * 1024 * 1024
     supported_extensions: str = ".pdf,.docx,.txt,.md,.html,.csv,.json,.xlsx,.xls,.java,.py,.js,.sql"
     duplicate_policy: str = "reject"
+    embedding_provider: str = "ollama"
+    embedding_model: str = "embeddinggemma"
+    embedding_base_url: str = "http://localhost:11434"
+    embedding_timeout_seconds: float = 120.0
+    embedding_batch_size: int = 32
+    embedding_keep_alive: str = "5m"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

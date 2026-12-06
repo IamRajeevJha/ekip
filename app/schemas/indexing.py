@@ -1,0 +1,59 @@
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.schemas.chunking import StoredDocumentChunkingRequest
+
+
+class IndexRequest(StoredDocumentChunkingRequest):
+    """Optional chunking overrides for indexing a stored document version."""
+
+
+class IndexResponse(BaseModel):
+    index_id: int
+    document_id: int
+    document_version_id: int
+    status: str
+    is_active: bool
+    provider: str
+    model: str
+    model_revision: str | None
+    dimensions: int | None
+    chunk_count: int
+    chunking_config: dict[str, Any]
+    error_message: str | None
+    created_at: datetime | None
+    completed_at: datetime | None
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=10000)
+    top_k: int = Field(default=5, ge=1, le=100)
+    document_id: int | None = Field(default=None, ge=1)
+    category: str | None = None
+    min_similarity: float | None = Field(default=None, ge=-1, le=1)
+
+
+class SearchResult(BaseModel):
+    chunk_id: int
+    document_id: int
+    document_version_id: int
+    document_version: int
+    document_title: str
+    category: str | None
+    chunk_index: int
+    text: str
+    start_char: int
+    end_char: int
+    metadata: dict[str, Any]
+    similarity: float
+    embedding_model: str
+
+
+class SearchResponse(BaseModel):
+    query: str
+    model: str
+    model_revision: str | None
+    result_count: int
+    results: list[SearchResult]

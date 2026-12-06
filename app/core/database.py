@@ -1,6 +1,6 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
@@ -23,6 +23,9 @@ def get_db() -> Generator[Session, None, None]:
 
 def init_db() -> None:
     """Create database tables for the registered SQLAlchemy models."""
-    from app.models import Document, DocumentVersion  # noqa: F401
+    from app.models import Document, DocumentChunk, DocumentIndex, DocumentVersion  # noqa: F401
 
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(bind=engine)
