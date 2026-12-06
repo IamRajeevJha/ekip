@@ -61,7 +61,16 @@ Module 3 persists indexed chunks and their embeddings in PostgreSQL with pgvecto
 
 The repository includes a fictional handbook at `resources/sample_employee_handbook.md`. On API startup, the app adds and indexes this document when the database has no active documents and the configured local embedding model is available. If Ollama is unavailable, the document is still uploaded and can be indexed later from Admin. Set `SEED_SAMPLE_DATA=false` to disable first-run seeding. The sample contains no real company or employee data.
 
-The implemented RAG path is document extraction → chunking → local dense embeddings → pgvector storage → query embedding → cosine retrieval → context assembly → local answer with source citations. Hybrid keyword/vector search and reranking are not implemented in this module yet.
+The implemented RAG path is document extraction → chunking → local dense embeddings → pgvector storage → query embedding → cosine candidate retrieval → configurable candidate ranking → context assembly → local answer with source citations. Ranking options are `cosine` (default), `bm25`, `hybrid_rrf` (reciprocal rank fusion of dense and BM25 orders), and `cross_encoder` (local sentence-transformers model). BM25 and hybrid rank the cosine candidate pool; increase `RERANKER_CANDIDATE_MULTIPLIER` to broaden that pool. The response trace reports the selected ranker and ranking scores. The ask/search APIs accept an optional `ranker` field; the Streamlit User tab has the same selector.
+
+Cross-encoder support is optional. Install `requirements-ranker.txt`, then download the configured model once to the local Hugging Face cache (the runtime loads cached files only):
+
+```powershell
+python -m pip install -r requirements-ranker.txt
+python -c "from sentence_transformers import CrossEncoder; CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"
+```
+
+Set `CROSS_ENCODER_MODEL` to that cached model name or a local model directory. `RETRIEVAL_RANKER` selects the server default; per-request ranker choices override it. The default remains `cosine`, so the optional model is not loaded unless selected.
 
 ### Install and run the local model
 
@@ -115,7 +124,7 @@ $env:API_BASE_URL = "http://127.0.0.1:8000"
 streamlit run streamlit_app.py
 ```
 
-The UI has a **User** tab for suggested questions, cited Q&A, and an expandable RAG execution trace. The **Admin** tab previews extracted chunks before indexing; lets an admin edit title/category/tags/custom metadata or upload a new version; and provides per-document chunk text, complete embedding inspection, reindex, and confirmed deletion. It also shows token/latency metrics. Both tabs are unauthenticated as requested. Keep the API/UI on a trusted local machine or network; this prototype does not enforce access control.
+The UI has a **User** tab for suggested questions, cited Q&A, and an expandable RAG execution trace. The **Admin** tab previews extracted chunks before indexing; lets an admin edit title/category/tags/custom metadata or upload a new version; and provides per-document chunk text, complete embedding inspection, reindex, and confirmed deletion. It also shows token/latency metrics and a searchable **API catalog** generated from the running API's OpenAPI schema, with endpoint parameters, request/response schemas, and a Swagger UI link. Both tabs are unauthenticated as requested. Keep the API/UI on a trusted local machine or network; this prototype does not enforce access control.
 
 For PostgreSQL vector persistence, start the included pgvector-enabled service with `docker compose up -d postgres`, configure `.env` from `.env.example`, and start the API. SQLite is used by the automated test suite and the local-model smoke test; PostgreSQL/pgvector integration requires Docker Desktop to be running.
 

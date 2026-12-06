@@ -21,6 +21,7 @@ from app.schemas.indexing import (
 from app.services.document_service import DocumentService
 from app.services.embedding_provider import EmbeddingProviderError, OllamaEmbeddingProvider
 from app.services.indexing_service import IndexingError, IndexingService
+from app.services.rankers import RankerError
 from app.services.storage_service import StorageService
 from app.storage.local_storage import LocalStorage
 
@@ -193,9 +194,11 @@ def delete_document_index(document_id: int, service: IndexingService = Depends(g
 def search_index(request: SearchRequest, service: IndexingService = Depends(get_indexing_service)):
     """Return ranked chunks with document and version provenance."""
     try:
-        vectors, hits = service.search(request.query, request.top_k, request.document_id, request.category, request.min_similarity)
+        vectors, hits, ranking = service.search(request.query, request.top_k, request.document_id, request.category, request.min_similarity, request.ranker)
     except EmbeddingProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except RankerError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     results = [
         SearchResult(
             chunk_id=chunk.id,
@@ -219,5 +222,6 @@ def search_index(request: SearchRequest, service: IndexingService = Depends(get_
         model=service.embeddings.model_name,
         model_revision=getattr(service.embeddings, "model_revision", None),
         result_count=len(results),
+        ranking=ranking,
         results=results,
     )

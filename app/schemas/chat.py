@@ -3,12 +3,12 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=10000)
     conversation_id: str | None = Field(default=None, max_length=64)
     top_k: int = Field(default=5, ge=1, le=20)
     min_similarity: float | None = Field(default=None, ge=-1, le=1)
+    ranker: str | None = Field(default=None, pattern="^(cosine|bm25|hybrid_rrf|cross_encoder)$")
 
 
 class ChatSource(BaseModel):

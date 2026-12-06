@@ -17,6 +17,7 @@ from app.services.chunking_service import ChunkingService
 from app.services.document_service import DocumentService
 from app.services.document_text_extraction_service import DocumentTextExtractionService
 from app.services.embedding_provider import EmbeddingProvider, EmbeddingProviderError
+from app.services.rankers import rank_hits
 
 
 class IndexingError(RuntimeError):
@@ -176,14 +177,14 @@ class IndexingService:
         self.db.commit()
         return count
 
-    def search(self, query: str, top_k: int, document_id: int | None = None, category: str | None = None, min_similarity: float | None = None):
-        """Embed a query locally and return matching active chunks with cosine scores."""
+    def search(self, query: str, top_k: int, document_id: int | None = None, category: str | None = None, min_similarity: float | None = None, ranker: str | None = None):
+        """Embed a query, retrieve cosine candidates, and apply the selected ranker."""
         query_vectors = self.embeddings.embed([query])
         if len(query_vectors) != 1:
             raise EmbeddingProviderError("Embedding provider did not return one vector for the query")
         hits = self.repository.search(
             query_vectors[0],
-            top_k,
+            min(top_k * settings.reranker_candidate_multiplier, 1000),
             self.embeddings.provider_name,
             self.embeddings.model_name,
             getattr(self.embeddings, "model_revision", None),
@@ -192,4 +193,5 @@ class IndexingService:
         )
         if min_similarity is not None:
             hits = [hit for hit in hits if hit[3] >= min_similarity]
-        return query_vectors, hits
+        hits, ranking = rank_hits(hits, query, ranker or settings.retrieval_ranker, settings.cross_encoder_model)
+        return query_vectors, hits[:top_k], ranking

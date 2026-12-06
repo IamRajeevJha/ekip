@@ -15,6 +15,7 @@ from app.models.document_index import DocumentChunk, DocumentIndex
 from app.repositories.indexing_repository import IndexingRepository
 from app.services.chat_provider import ChatProvider, ChatProviderError
 from app.services.embedding_provider import EmbeddingProvider, EmbeddingProviderError
+from app.services.rankers import rank_hits
 
 
 SYSTEM_PROMPT = (
@@ -34,7 +35,7 @@ class RagChatService:
         self.chat = chat
         self.repository = IndexingRepository(db)
 
-    def ask(self, question: str, conversation_id: str | None = None, top_k: int = 5, min_similarity: float | None = None) -> dict:
+    def ask(self, question: str, conversation_id: str | None = None, top_k: int = 5, min_similarity: float | None = None, ranker: str | None = None) -> dict:
         """Respond with source-grounded context and track model tokens and latency."""
         started = time.perf_counter()
         conversation_id = conversation_id or str(uuid.uuid4())
@@ -59,17 +60,24 @@ class RagChatService:
         step_started = time.perf_counter()
         try:
             candidates = self.repository.search(
-                query_vector, top_k, self.embeddings.provider_name, self.embeddings.model_name,
+                query_vector, min(top_k * settings.reranker_candidate_multiplier, 1000), self.embeddings.provider_name, self.embeddings.model_name,
                 getattr(self.embeddings, "model_revision", None),
             )
         except EmbeddingProviderError as exc:
             self._record_failure(conversation_id, question, started, exc)
             raise
         hits = [hit for hit in candidates if hit[3] >= score_floor]
+        try:
+            hits, ranking = rank_hits(hits, question, ranker or settings.retrieval_ranker, settings.cross_encoder_model)
+        except Exception as exc:
+            self._record_failure(conversation_id, question, started, exc)
+            raise
+        hits = hits[:top_k]
         trace.append({
             "step": "vector_match", "status": "completed",
             "duration_ms": round((time.perf_counter() - step_started) * 1000),
-            "method": "cosine_similarity", "candidate_count": len(candidates),
+            "method": "cosine_similarity", "ranker": ranking["ranker"], "ranking_scores": ranking.get("scores", []),
+            "ranker_model": ranking.get("model"), "candidate_count": len(candidates),
             "matched_count": len(hits), "top_k": top_k, "min_similarity": score_floor,
             "top_scores": [round(float(hit[3]), 5) for hit in hits],
         })

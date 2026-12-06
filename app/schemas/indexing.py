@@ -36,6 +36,7 @@ class SearchRequest(BaseModel):
     document_id: int | None = Field(default=None, ge=1)
     category: str | None = None
     min_similarity: float | None = Field(default=None, ge=-1, le=1)
+    ranker: str | None = Field(default=None, pattern="^(cosine|bm25|hybrid_rrf|cross_encoder)$")
 
 
 class SearchResult(BaseModel):
@@ -59,6 +60,7 @@ class SearchResponse(BaseModel):
     model: str
     model_revision: str | None
     result_count: int
+    ranking: dict[str, Any] = Field(default_factory=dict)
     results: list[SearchResult]
 
 

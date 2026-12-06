@@ -31,6 +31,87 @@ def api(method, path, **kwargs):
         return None
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def load_openapi(base_url):
+    """Load the API contract so the admin catalog always reflects the running API."""
+    response = requests.get(f"{base_url}/openapi.json", timeout=10)
+    response.raise_for_status()
+    return response.json()
+
+
+def render_api_catalog():
+    """List every API operation and expose its OpenAPI details in the Admin tab."""
+    with st.expander("API catalog", expanded=False):
+        st.markdown(f"[Open interactive Swagger UI]({API_BASE_URL}/docs)")
+        try:
+            spec = load_openapi(API_BASE_URL)
+        except requests.RequestException as exc:
+            st.error(f"Could not load the API catalog: {exc}")
+            return
+
+        info = spec.get("info", {})
+        operations = []
+        for path, path_item in spec.get("paths", {}).items():
+            for method, operation in path_item.items():
+                method = method.upper()
+                if method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"}:
+                    continue
+                operations.append({
+                    "method": method,
+                    "path": path,
+                    "tag": (operation.get("tags") or ["Other"])[0],
+                    "summary": operation.get("summary", ""),
+                    "operation": operation,
+                    "path_parameters": path_item.get("parameters", []),
+                })
+        operations.sort(key=lambda item: (item["tag"].lower(), item["path"], item["method"]))
+        st.caption(f"{info.get('title', 'API')} · OpenAPI {spec.get('openapi', 'unknown')} · {len(operations)} endpoints")
+
+        search = st.text_input("Search endpoints", placeholder="Path, method, or description", key="api-catalog-search").lower().strip()
+        tags = sorted({item["tag"] for item in operations})
+        selected_tag = st.selectbox("Filter by group", ["All groups", *tags], key="api-catalog-tag")
+        visible = [item for item in operations if
+                   (selected_tag == "All groups" or item["tag"] == selected_tag) and
+                   (not search or search in " ".join((item["method"], item["path"], item["tag"], item["summary"], item["operation"].get("description", ""))).lower())]
+        st.dataframe([{"Method": item["method"], "Path": item["path"], "Group": item["tag"], "Summary": item["summary"]} for item in visible],
+                     width="stretch", hide_index=True)
+        if not visible:
+            st.info("No endpoints match those filters.")
+            return
+
+        selected = st.selectbox(
+            "Inspect endpoint", visible,
+            format_func=lambda item: f"{item['method']} {item['path']} — {item['summary']}",
+            key="api-catalog-operation",
+        )
+        operation = selected["operation"]
+        st.markdown(f"#### {selected['method']} `{selected['path']}`")
+        if operation.get("description"):
+            st.write(operation["description"])
+
+        parameters = selected["path_parameters"] + operation.get("parameters", [])
+        if parameters:
+            st.markdown("**Parameters**")
+            st.dataframe([{
+                "Name": parameter.get("name", ""), "Location": parameter.get("in", ""),
+                "Required": parameter.get("required", False), "Description": parameter.get("description", ""),
+                "Schema": parameter.get("schema", {}),
+            } for parameter in parameters], width="stretch", hide_index=True)
+
+        request_body = operation.get("requestBody")
+        if request_body:
+            with st.expander("Request body schema"):
+                st.caption("Required" if request_body.get("required") else "Optional")
+                st.json(request_body.get("content", {}))
+
+        responses = operation.get("responses", {})
+        if responses:
+            st.markdown("**Responses**")
+            for status, response in responses.items():
+                with st.expander(f"{status} · {response.get('description', '')}"):
+                    st.json(response.get("content", {}) or {"description": response.get("description", "")})
+
+
 def show_index_inspection(inspection):
     """Render chunk texts alongside the model and embedding metadata saved for them."""
     st.markdown(f"**Index #{inspection['index_id']}** · {inspection['status']} · `{inspection['provider']} / {inspection['model']}` · {inspection['dimensions']} dimensions · {inspection['chunk_count']} chunks")
@@ -94,8 +175,8 @@ def show_rag_trace(trace):
             st.markdown(f"**{title}:** {step['provider']} / `{step['model']}` produced a {step['dimensions']} dimensional query vector in {step['duration_ms']} ms.")
             st.caption(f"First eight vector values: {step['vector_preview']}")
         elif step["step"] == "vector_match":
-            st.markdown(f"**{title}:** cosine similarity over {step['candidate_count']} candidates; {step['matched_count']} passed the {step['min_similarity']:.2f} threshold.")
-            st.caption(f"Top matching scores: {step['top_scores']} · {step['duration_ms']} ms")
+            st.markdown(f"**{title}:** cosine retrieved {step['candidate_count']} candidates; `{step.get('ranker', 'cosine')}` ranked them, then {step['matched_count']} passed the {step['min_similarity']:.2f} threshold.")
+            st.caption(f"Ranking scores: {step.get('ranking_scores', step['top_scores'])} · {step['duration_ms']} ms")
         elif step["step"] == "context_assembly":
             st.markdown(f"**{title}:** included {len(step['source_citations'])} chunks ({', '.join(step['source_citations'])}), {step['prior_turns']} earlier turns, {step['context_characters']} context characters.")
         else:
@@ -143,6 +224,7 @@ with user_tab:
                     show_rag_trace(message["trace"])
 
     prompt = st.chat_input("Ask a question about the indexed documents")
+    ranker = st.selectbox("Retrieval ranker", ["cosine", "bm25", "hybrid_rrf", "cross_encoder"], key="chat-ranker")
     prompt = prompt or st.session_state.pop("pending_question", None)
     if prompt:
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -153,6 +235,7 @@ with user_tab:
                 result = api("POST", "/chat/ask", json={
                     "question": prompt,
                     "conversation_id": st.session_state.conversation_id,
+                    "ranker": ranker,
                 })
             if result:
                 st.markdown(result["answer"])
@@ -349,3 +432,5 @@ with admin_tab:
 
     if st.button("Refresh metrics and documents"):
         st.rerun()
+
+    render_api_catalog()

@@ -12,6 +12,7 @@ from app.schemas.chat import AskRequest, AskResponse, ChatHistoryResponse, ChatM
 from app.services.chat_provider import ChatProviderError, OllamaChatProvider
 from app.services.embedding_provider import EmbeddingProviderError
 from app.services.rag_chat_service import RagChatService
+from app.services.rankers import RankerError
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -36,11 +37,13 @@ def get_chat_service(
 def ask_question(request: AskRequest, service: RagChatService = Depends(get_chat_service)):
     """Answer a question from indexed content and return source citations and usage."""
     try:
-        return service.ask(request.question, request.conversation_id, request.top_k, request.min_similarity)
+        return service.ask(request.question, request.conversation_id, request.top_k, request.min_similarity, request.ranker)
     except EmbeddingProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ChatProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except RankerError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/suggestions", response_model=SuggestionsResponse, summary="Suggest questions from indexed documents", description="Generate grounded question suggestions from active document indexes and include token usage.")
