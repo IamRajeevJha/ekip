@@ -1,0 +1,281 @@
+{
+  "info": {
+    "_postman_id": "d7746f07-9c29-46de-8ab8-0d6224aef101",
+    "name": "Enterprise RAG - Document Management API",
+    "description": "Postman requests for the Module 1 document management API. Start the API with `uvicorn app.main:app --reload`, select the local environment, and choose files in the upload requests before sending them. The API currently has no authentication.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "documentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "versionNumber",
+      "value": "1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Documents",
+      "item": [
+        {
+          "name": "Upload document",
+          "request": {
+            "method": "POST",
+            "description": "Uploads one document and creates version 1. Select a local file for the `file` form-data field before sending. A successful response saves the returned document ID to the active environment.",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                },
+                {
+                  "key": "title",
+                  "value": "Sample document",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "category",
+                  "value": "general",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "uploaded_by",
+                  "value": "postman",
+                  "type": "text",
+                  "disabled": true
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/documents"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Document created', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) { pm.environment.set('documentId', pm.response.json().id); pm.environment.set('versionNumber', pm.response.json().current_version); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk upload documents",
+          "request": {
+            "method": "POST",
+            "description": "Uploads multiple files independently. Select a file in the `files` form-data field; add more `files` rows to send more files. The response reports successes and failures per file.",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": ""
+                },
+                {
+                  "key": "uploaded_by",
+                  "value": "postman",
+                  "type": "text",
+                  "disabled": true
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/documents/bulk"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Bulk upload request completed', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Bulk response includes per-file results', function () { pm.expect(pm.response.json()).to.have.property('results'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/documents?page=1&page_size=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Document list returned', function () { pm.response.to.have.status(200); });",
+                  "pm.test('List response includes pagination', function () { var body = pm.response.json(); pm.expect(body).to.have.property('items'); pm.expect(body).to.have.property('total'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get document details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/documents/{{documentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Document details returned', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update document metadata",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated sample document\",\n  \"category\": \"general\",\n  \"tags\": [\"sample\", \"postman\"],\n  \"custom_metadata\": {\"owner\": \"team\"}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/documents/{{documentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Document metadata updated', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete document",
+          "request": {
+            "method": "DELETE",
+            "description": "Deletes the document record, all versions, and associated files. Run only when you intend to remove this document.",
+            "header": [],
+            "url": "{{baseUrl}}/documents/{{documentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Document deleted', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Document versions and files",
+      "item": [
+        {
+          "name": "Upload new version",
+          "request": {
+            "method": "POST",
+            "description": "Select a local file for `file`. A successful response updates the active environment's versionNumber to the current version.",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/documents/{{documentId}}/versions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('New version created', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) { pm.environment.set('versionNumber', pm.response.json().current_version); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List document versions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/documents/{{documentId}}/versions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Version history returned', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Download current document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/documents/{{documentId}}/download"
+          }
+        },
+        {
+          "name": "Download selected version",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/documents/{{documentId}}/download?version={{versionNumber}}"
+          }
+        }
+      ]
+    }
+  ]
+}
