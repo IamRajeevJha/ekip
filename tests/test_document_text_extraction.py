@@ -1,6 +1,8 @@
 from io import BytesIO
 
 from docx import Document
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from app.services.document_text_extraction_service import DocumentTextExtractionService, TextExtractionError
 import app.services.document_text_extraction_service as extraction_module
@@ -17,28 +19,34 @@ def create_docx() -> bytes:
     return stream.getvalue()
 
 
+def create_pdf(text: str) -> bytes:
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=300, height=300)
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})
+    })
+    content = DecodedStreamObject()
+    content.set_data(f"BT /F1 12 Tf 72 220 Td ({text}) Tj ET".encode("ascii"))
+    page[NameObject("/Contents")] = writer._add_object(content)
+    stream = BytesIO()
+    writer.write(stream)
+    return stream.getvalue()
+
+
 def test_extracts_paragraphs_and_tables_from_docx():
     text = DocumentTextExtractionService().extract("sample.docx", create_docx())
     assert "Paragraph from Word." in text
     assert "First cell\tSecond cell" in text
 
 
-def test_extracts_text_from_each_pdf_page(monkeypatch):
-    class FakePage:
-        def __init__(self, text):
-            self.text = text
-
-        def extract_text(self):
-            return self.text
-
-    class FakePdfReader:
-        def __init__(self, stream):
-            assert stream.read(5) == b"%PDF-"
-            self.pages = [FakePage("First PDF page"), FakePage("Second PDF page")]
-
-    monkeypatch.setattr(extraction_module, "PdfReader", FakePdfReader)
-    text = DocumentTextExtractionService().extract("sample.pdf", b"%PDF-test")
-    assert text == "First PDF page\n\nSecond PDF page"
+def test_extracts_text_from_pdf_with_pypdf():
+    text = DocumentTextExtractionService().extract("sample.pdf", create_pdf("Text from PDF."))
+    assert text == "Text from PDF."
 
 
 def test_reports_scanned_pdf_without_extractable_text(monkeypatch):
@@ -93,18 +101,9 @@ def test_stored_document_chunking_allows_run_time_override(client):
 
 
 def test_stored_pdf_is_extracted_and_chunked(client, monkeypatch):
-    class FakePage:
-        def extract_text(self):
-            return "Extracted PDF paragraph."
-
-    class FakePdfReader:
-        def __init__(self, stream):
-            self.pages = [FakePage()]
-
-    monkeypatch.setattr(extraction_module, "PdfReader", FakePdfReader)
     upload = client.post(
         "/api/v1/documents",
-        files={"file": ("guide.pdf", b"%PDF-test", "application/pdf")},
+        files={"file": ("guide.pdf", create_pdf("Extracted PDF paragraph."), "application/pdf")},
     )
     assert upload.status_code == 201, upload.text
     response = client.post(f"/api/v1/chunking/documents/{upload.json()['id']}")
