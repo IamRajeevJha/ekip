@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 680" role="img" aria-labelledby="title desc">
+  <title id="title">User and administrator interaction flows</title>
+  <desc id="desc">Admin uploads or seeds a document, previews extraction and chunks, indexes it, then manages stored documents. User selects a suggested question or asks one, chooses retrieval, receives cited answers with an execution trace.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#526581"/></marker>
+    <style>
+      .admin{fill:#fff4df;stroke:#c18a2d}.user{fill:#eef4ff;stroke:#5276b8}.output{fill:#e8f4f1;stroke:#39816f}.box{rx:13;stroke-width:2}.head{font:700 21px 'Segoe UI',Arial;fill:#172b4d}.label{font:15px 'Segoe UI',Arial;fill:#263b58}.small{font:13px 'Segoe UI',Arial;fill:#475b75}.arrow{stroke:#526581;stroke-width:2.5;fill:none;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="1280" height="680" rx="18" fill="#fbfcfe"/>
+  <text x="40" y="45" class="head" font-size="26">How people use the knowledge assistant</text>
+  <text x="40" y="91" class="head">Admin · prepare and manage knowledge</text>
+
+  <rect x="40" y="120" width="195" height="125" class="box admin"/><text x="60" y="158" class="head">1 · Add document</text><text x="60" y="189" class="label">Upload or starter seed</text><text x="60" y="216" class="small">Add a new version</text>
+  <rect x="285" y="120" width="205" height="125" class="box admin"/><text x="305" y="158" class="head">2 · Preview</text><text x="305" y="189" class="label">Extracted document text</text><text x="305" y="216" class="small">Chosen chunk strategy</text>
+  <rect x="540" y="120" width="215" height="125" class="box admin"/><text x="560" y="158" class="head">3 · Index</text><text x="560" y="189" class="label">Chunk → local embedding</text><text x="560" y="216" class="small">Store vectors and timings</text>
+  <rect x="805" y="120" width="205" height="125" class="box admin"/><text x="825" y="158" class="head">4 · Inspect</text><text x="825" y="189" class="label">Chunks and embeddings</text><text x="825" y="216" class="small">Reindex or delete</text>
+  <rect x="1060" y="120" width="180" height="125" class="box output"/><text x="1080" y="158" class="head">Knowledge base</text><text x="1080" y="189" class="label">Versioned</text><text x="1080" y="216" class="label">Searchable</text>
+  <path d="M235 182 H285 M490 182 H540 M755 182 H805 M1010 182 H1060" class="arrow"/>
+
+  <text x="40" y="320" class="head">User · ask and inspect an answer</text>
+  <rect x="40" y="350" width="195" height="145" class="box user"/><text x="60" y="388" class="head">1 · Ask</text><text x="60" y="419" class="label">Use a suggestion</text><text x="60" y="446" class="label">or enter a question</text><text x="60" y="474" class="small">Anonymous conversation</text>
+  <rect x="285" y="350" width="205" height="145" class="box user"/><text x="305" y="388" class="head">2 · Choose search</text><text x="305" y="419" class="label">Dense / BM25 / Hybrid</text><text x="305" y="446" class="label">Optional cross-encoder</text><text x="305" y="474" class="small">API or UI option</text>
+  <rect x="540" y="350" width="215" height="145" class="box user"/><text x="560" y="388" class="head">3 · Retrieve</text><text x="560" y="419" class="label">Rank matching chunks</text><text x="560" y="446" class="label">Assemble grounded context</text><text x="560" y="474" class="small">Keep document citations</text>
+  <rect x="805" y="350" width="205" height="145" class="box user"/><text x="825" y="388" class="head">4 · Generate</text><text x="825" y="419" class="label">Local chat model</text><text x="825" y="446" class="label">Answer from context</text><text x="825" y="474" class="small">Abstain without evidence</text>
+  <rect x="1060" y="350" width="180" height="145" class="box output"/><text x="1080" y="388" class="head">5 · Review</text><text x="1080" y="419" class="label">Answer + citations</text><text x="1080" y="446" class="label">RAG trace + scores</text><text x="1080" y="474" class="small">Token / time metrics</text>
+  <path d="M235 422 H285 M490 422 H540 M755 422 H805 M1010 422 H1060" class="arrow"/>
+
+  <rect x="285" y="555" width="725" height="75" class="box output"/>
+  <text x="310" y="585" class="label">Admin observes extraction → chunking → embedding; user observes query → search → ranking → context → generation.</text>
+  <text x="310" y="611" class="small">The trace and source panels make each stage inspectable in the Streamlit interface and API response.</text>
+  <path d="M1150 495 V535 H1010" class="arrow"/>
+</svg>

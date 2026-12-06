@@ -57,6 +57,16 @@ Chunking algorithms use a strategy interface in `app/services/chunking_strategie
 
 Module 3 persists indexed chunks and their embeddings in PostgreSQL with pgvector. It uses a local Ollama model by default through an `EmbeddingProvider` interface. Configure `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_TIMEOUT_SECONDS`, `EMBEDDING_BATCH_SIZE`, and `EMBEDDING_KEEP_ALIVE` in `.env`; changing the model creates a separate index generation, and search only returns vectors compatible with the currently configured model revision and dimensions.
 
+### Architecture
+
+![Enterprise RAG architecture](docs/assets/architecture.svg)
+
+### User and Admin interaction
+
+![Admin and user interaction flows](docs/assets/user-interaction.svg)
+
+The diagrams are also displayed in Swagger UI at `http://127.0.0.1:8000/docs`. That page uses the OpenAPI description and tags to explain the API workflow and retrieval modes.
+
 ### Bundled sample data
 
 The repository includes a fictional handbook at `resources/sample_employee_handbook.md`. On API startup, the app adds and indexes this document when the database has no active documents and the configured local embedding model is available. If Ollama is unavailable, the document is still uploaded and can be indexed later from Admin. Set `SEED_SAMPLE_DATA=false` to disable first-run seeding. The sample contains no real company or employee data.
@@ -72,7 +82,7 @@ python -m pip install -r requirements-ranker.txt
 python -c "from sentence_transformers import CrossEncoder; CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"
 ```
 
-Set `CROSS_ENCODER_MODEL` to that cached model name or a local model directory. `RETRIEVAL_RANKER` selects the server default; per-request ranker choices override it. The default remains `cosine`, so the optional model is not loaded unless selected.
+Set `CROSS_ENCODER_MODEL` to that cached model name or a local model directory. `SEARCH_RERANKER` selects the server default; per-request reranker choices override it. The default is `none`, so the optional model is not loaded unless selected.
 
 ### Install and run the local model
 
@@ -102,7 +112,7 @@ The latest executed model and retrieval evidence is recorded in [docs/module3-lo
 - `POST /api/v1/indexing/documents/{document_id}` indexes the current document version. Repeating the same request and configuration is idempotent.
 - `GET /api/v1/indexing/documents/{document_id}/status` returns the latest generation, model identity, progress, and failures.
 - `DELETE /api/v1/indexing/documents/{document_id}` removes all of the document's chunk and vector generations.
-- `POST /api/v1/indexing/search` embeds a query locally and returns ranked chunks with document/version provenance.
+- `POST /api/v1/indexing/search` supports dense, full-corpus BM25, and hybrid RRF search, with optional cross-encoder reranking and document/version provenance.
 - `GET /api/v1/indexing/documents/{document_id}/chunks` shows each stored chunk, offsets, strategy metadata, embedding dimensions/norm, and a short vector preview. It also reports extraction, chunking, and embedding times.
 - `GET /api/v1/indexing/documents/{document_id}/chunks/{chunk_index}/embedding` returns the complete vector for one chunk for local diagnostics.
 
@@ -111,7 +121,7 @@ The latest executed model and retrieval evidence is recorded in [docs/module3-lo
 Module 3 also includes anonymous RAG question answering. Configure `CHAT_PROVIDER` and `CHAT_MODEL` (default `ollama` and `llama3.1:8b`); chat calls use the same local Ollama service URL as the embedding provider. Pull the chat model once with `ollama pull llama3.1:8b`. `CHAT_NUM_CTX` limits the local context window (default 4096, adjustable for available memory); `CHAT_MIN_SIMILARITY` sets the default relevance floor (0.2), which each question can override. Answers use retrieved chunks, include source citations, and report prompt/completion token counts. Conversations are assigned an anonymous ID and the latest turns are used as context. Suggested questions are generated from active indexed documents.
 
 - `POST /api/v1/chat/ask` answers a question and returns citations, latency, and token usage.
-- Each chat answer includes a `trace` showing query embedding, cosine matching, context assembly, and model generation, including vector dimensions, match scores, source chunk IDs, model, tokens, and stage timings.
+- Each chat answer includes a `trace` showing query embedding when used, the selected search mode, dense/BM25 candidate counts, optional reranking, context assembly, and model generation, including scores, source chunk IDs, model, tokens, and stage timings.
 - `GET /api/v1/chat/suggestions` generates questions from active indexed content.
 - `GET /api/v1/chat/conversations/{conversation_id}` returns persisted conversation turns.
 - `GET /api/v1/chat/metrics` reports question outcomes, prompt/completion/total tokens, latency, model breakdown, and recent activity.
