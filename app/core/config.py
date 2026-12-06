@@ -21,7 +21,8 @@ class Settings(BaseSettings):
     chat_timeout_seconds: float = 180.0
     chat_num_ctx: int = 4096
     chat_min_similarity: float = 0.2
-    retrieval_ranker: str = "cosine"
+    search_type: str = "dense"
+    search_reranker: str = "none"
     reranker_candidate_multiplier: int = 5
     cross_encoder_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     seed_sample_data: bool = True

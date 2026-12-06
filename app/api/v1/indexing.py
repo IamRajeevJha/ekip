@@ -194,33 +194,38 @@ def delete_document_index(document_id: int, service: IndexingService = Depends(g
 def search_index(request: SearchRequest, service: IndexingService = Depends(get_indexing_service)):
     """Return ranked chunks with document and version provenance."""
     try:
-        vectors, hits, ranking = service.search(request.query, request.top_k, request.document_id, request.category, request.min_similarity, request.ranker)
+        hits, ranking = service.search(
+            request.query, request.top_k, request.document_id, request.category,
+            request.min_similarity, request.search_type, request.reranker, request.ranker,
+        )
     except EmbeddingProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except RankerError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     results = [
         SearchResult(
-            chunk_id=chunk.id,
-            document_id=document.id,
-            document_version_id=index.document_version_id,
-            document_version=document.current_version,
-            document_title=document.title,
-            category=document.category,
-            chunk_index=chunk.chunk_index,
-            text=chunk.text,
-            start_char=chunk.start_char,
-            end_char=chunk.end_char,
-            metadata=chunk.chunk_metadata,
-            similarity=similarity,
-            embedding_model=index.model_name,
+            chunk_id=hit.chunk.id,
+            document_id=hit.document.id,
+            document_version_id=hit.index.document_version_id,
+            document_version=hit.document.current_version,
+            document_title=hit.document.title,
+            category=hit.document.category,
+            chunk_index=hit.chunk.chunk_index,
+            text=hit.chunk.text,
+            start_char=hit.chunk.start_char,
+            end_char=hit.chunk.end_char,
+            metadata=hit.chunk.chunk_metadata,
+            similarity=hit.similarity,
+            rank_score=hit.score,
+            score_type=hit.score_type,
+            embedding_model=hit.index.model_name,
         )
-        for chunk, index, document, similarity in hits
+        for hit in hits
     ]
     return SearchResponse(
         query=request.query,
-        model=service.embeddings.model_name,
-        model_revision=getattr(service.embeddings, "model_revision", None),
+        model=service.embeddings.model_name if ranking.get("query_embedding") else None,
+        model_revision=getattr(service.embeddings, "model_revision", None) if ranking.get("query_embedding") else None,
         result_count=len(results),
         ranking=ranking,
         results=results,

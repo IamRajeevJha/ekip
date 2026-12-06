@@ -1,7 +1,9 @@
 import math
+import re
+from collections import Counter
 
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.models.document import Document
 from app.models.document_index import DocumentChunk, DocumentIndex
@@ -102,6 +104,55 @@ class IndexingRepository:
             similarity = self._cosine_similarity(vector, stored_vector)
             scored.append((chunk, index, document, similarity))
         return sorted(scored, key=lambda item: item[3], reverse=True)[:top_k]
+
+    def search_lexical(
+        self, query: str, top_k: int, document_id: int | None = None, category: str | None = None,
+    ) -> list[tuple[DocumentChunk, DocumentIndex, Document, float]]:
+        """Run full-corpus Okapi BM25 over every active current-version chunk."""
+        statement = (
+            select(DocumentChunk, DocumentIndex, Document)
+            .options(defer(DocumentChunk.embedding))
+            .join(DocumentIndex, DocumentChunk.document_index_id == DocumentIndex.id)
+            .join(Document, DocumentIndex.document_id == Document.id)
+            .join(DocumentVersion, DocumentIndex.document_version_id == DocumentVersion.id)
+            .where(
+                DocumentIndex.status == "COMPLETED", DocumentIndex.is_active.is_(True),
+                DocumentVersion.version_number == Document.current_version, Document.status != "DELETED",
+            )
+        )
+        if document_id is not None:
+            statement = statement.where(Document.id == document_id)
+        if category is not None:
+            statement = statement.where(Document.category == category)
+
+        rows = self.db.execute(statement).all()
+        texts = [row[0].text for row in rows]
+        scores = self._bm25_scores(query, texts)
+        ranked = sorted(zip(rows, scores), key=lambda item: item[1], reverse=True)
+        return [(chunk, index, document, float(score)) for (chunk, index, document), score in ranked[:top_k] if score > 0]
+
+    @staticmethod
+    def _bm25_scores(query: str, documents: list[str], k1: float = 1.5, b: float = 0.75) -> list[float]:
+        """Score documents with Okapi BM25 using corpus-wide document frequencies."""
+        tokens = lambda text: re.findall(r"[\w-]+", text.lower(), re.UNICODE)
+        query_terms = tokens(query)
+        document_terms = [tokens(document) for document in documents]
+        if not query_terms or not document_terms:
+            return [0.0] * len(documents)
+        lengths = [len(items) for items in document_terms]
+        average_length = sum(lengths) / len(lengths) or 1.0
+        frequencies = [Counter(items) for items in document_terms]
+        document_frequency = Counter(term for term in set(query_terms) for doc in frequencies if doc[term])
+        scores = []
+        for counts, length in zip(frequencies, lengths):
+            score = 0.0
+            for term in query_terms:
+                df = document_frequency[term]
+                inverse_frequency = math.log(1 + (len(documents) - df + 0.5) / (df + 0.5))
+                frequency = counts[term]
+                score += inverse_frequency * frequency * (k1 + 1) / (frequency + k1 * (1 - b + b * length / average_length))
+            scores.append(score)
+        return scores
 
     @staticmethod
     def _cosine_similarity(left: list[float], right: list[float]) -> float:

@@ -37,7 +37,10 @@ def get_chat_service(
 def ask_question(request: AskRequest, service: RagChatService = Depends(get_chat_service)):
     """Answer a question from indexed content and return source citations and usage."""
     try:
-        return service.ask(request.question, request.conversation_id, request.top_k, request.min_similarity, request.ranker)
+        return service.ask(
+            request.question, request.conversation_id, request.top_k, request.min_similarity,
+            request.search_type, request.reranker, request.ranker,
+        )
     except EmbeddingProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ChatProviderError as exc:

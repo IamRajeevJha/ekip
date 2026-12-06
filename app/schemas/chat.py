@@ -8,7 +8,10 @@ class AskRequest(BaseModel):
     conversation_id: str | None = Field(default=None, max_length=64)
     top_k: int = Field(default=5, ge=1, le=20)
     min_similarity: float | None = Field(default=None, ge=-1, le=1)
-    ranker: str | None = Field(default=None, pattern="^(cosine|bm25|hybrid_rrf|cross_encoder)$")
+    search_type: str | None = Field(default=None, pattern="^(dense|bm25|hybrid)$")
+    reranker: str | None = Field(default=None, pattern="^(none|cross_encoder)$")
+    # Legacy compatibility for the previous ranker selector.
+    ranker: str | None = Field(default=None, pattern="^(cosine|bm25|hybrid_rrf|cross_encoder)$", exclude=True)
 
 
 class ChatSource(BaseModel):
@@ -18,7 +21,9 @@ class ChatSource(BaseModel):
     document_version: int
     chunk_id: int
     chunk_index: int
-    similarity: float
+    similarity: float | None
+    rank_score: float
+    score_type: str
     text: str
 
 

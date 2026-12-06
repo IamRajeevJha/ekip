@@ -15,7 +15,7 @@ from app.models.document_index import DocumentChunk, DocumentIndex
 from app.repositories.indexing_repository import IndexingRepository
 from app.services.chat_provider import ChatProvider, ChatProviderError
 from app.services.embedding_provider import EmbeddingProvider, EmbeddingProviderError
-from app.services.rankers import rank_hits
+from app.services.search_service import SearchService
 
 
 SYSTEM_PROMPT = (
@@ -34,8 +34,9 @@ class RagChatService:
         self.embeddings = embeddings
         self.chat = chat
         self.repository = IndexingRepository(db)
+        self.search_service = SearchService(db, embeddings)
 
-    def ask(self, question: str, conversation_id: str | None = None, top_k: int = 5, min_similarity: float | None = None, ranker: str | None = None) -> dict:
+    def ask(self, question: str, conversation_id: str | None = None, top_k: int = 5, min_similarity: float | None = None, search_type: str | None = None, reranker: str | None = None, legacy_ranker: str | None = None) -> dict:
         """Respond with source-grounded context and track model tokens and latency."""
         started = time.perf_counter()
         conversation_id = conversation_id or str(uuid.uuid4())
@@ -43,54 +44,41 @@ class RagChatService:
         score_floor = settings.chat_min_similarity if min_similarity is None else min_similarity
         step_started = time.perf_counter()
         try:
-            vectors = self.embeddings.embed([question])
-            if len(vectors) != 1:
-                raise EmbeddingProviderError("Embedding provider did not return one vector for the question")
-        except EmbeddingProviderError as exc:
-            self._record_failure(conversation_id, question, started, exc)
-            raise
-        query_vector = vectors[0]
-        trace.append({
-            "step": "query_embedding", "status": "completed",
-            "duration_ms": round((time.perf_counter() - step_started) * 1000),
-            "provider": self.embeddings.provider_name, "model": self.embeddings.model_name,
-            "dimensions": len(query_vector), "vector_preview": [round(float(value), 6) for value in query_vector[:8]],
-        })
-
-        step_started = time.perf_counter()
-        try:
-            candidates = self.repository.search(
-                query_vector, min(top_k * settings.reranker_candidate_multiplier, 1000), self.embeddings.provider_name, self.embeddings.model_name,
-                getattr(self.embeddings, "model_revision", None),
+            hits, ranking = self.search_service.search(
+                query=question, top_k=top_k, search_type=search_type, reranker=reranker,
+                min_similarity=score_floor, legacy_ranker=legacy_ranker,
             )
-        except EmbeddingProviderError as exc:
-            self._record_failure(conversation_id, question, started, exc)
-            raise
-        hits = [hit for hit in candidates if hit[3] >= score_floor]
-        try:
-            hits, ranking = rank_hits(hits, question, ranker or settings.retrieval_ranker, settings.cross_encoder_model)
         except Exception as exc:
             self._record_failure(conversation_id, question, started, exc)
             raise
-        hits = hits[:top_k]
+        embedding = ranking.get("query_embedding")
+        trace.append({
+            "step": "query_embedding", "status": "completed" if embedding else "skipped",
+            **(embedding or {"reason": "BM25 searches document text directly and does not embed the question."}),
+        })
         trace.append({
             "step": "vector_match", "status": "completed",
             "duration_ms": round((time.perf_counter() - step_started) * 1000),
-            "method": "cosine_similarity", "ranker": ranking["ranker"], "ranking_scores": ranking.get("scores", []),
-            "ranker_model": ranking.get("model"), "candidate_count": len(candidates),
-            "matched_count": len(hits), "top_k": top_k, "min_similarity": score_floor,
-            "top_scores": [round(float(hit[3]), 5) for hit in hits],
+            "method": ranking["search_type"], "search_type": ranking["search_type"],
+            "reranker": ranking["reranker"], "ranking_scores": ranking.get("scores", []),
+            "score_type": ranking.get("score_type"), "ranker_model": ranking.get("reranker_model"),
+            "dense_candidate_count": ranking["dense_candidate_count"], "bm25_candidate_count": ranking["bm25_candidate_count"],
+            "candidate_count": max(ranking["dense_candidate_count"], ranking["bm25_candidate_count"]),
+            "matched_count": len(hits), "top_k": top_k,
+            "min_similarity": score_floor if ranking["min_similarity_applied"] else None,
         })
         sources = []
         excerpts = []
-        for pos, (chunk, index, document, similarity) in enumerate(hits, 1):
-            version_number = document.current_version
+        for pos, hit in enumerate(hits, 1):
+            version_number = hit.document.current_version
             sources.append({
-                "citation": f"S{pos}", "document_id": document.id, "document_title": document.title,
-                "document_version": version_number, "chunk_id": chunk.id, "chunk_index": chunk.chunk_index,
-                "similarity": round(float(similarity), 5), "text": chunk.text,
+                "citation": f"S{pos}", "document_id": hit.document.id, "document_title": hit.document.title,
+                "document_version": version_number, "chunk_id": hit.chunk.id, "chunk_index": hit.chunk.chunk_index,
+                "similarity": round(float(hit.similarity), 5) if hit.similarity is not None else None,
+                "rank_score": round(float(hit.score), 6), "score_type": hit.score_type,
+                "text": hit.chunk.text,
             })
-            excerpts.append(f"[S{pos}] {document.title} (version {version_number}):\n{chunk.text}")
+            excerpts.append(f"[S{pos}] {hit.document.title} (version {version_number}):\n{hit.chunk.text}")
 
         if not hits:
             answer = "I couldn't find relevant content in the indexed documents to answer that question."

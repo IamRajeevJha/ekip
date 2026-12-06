@@ -17,7 +17,7 @@ from app.services.chunking_service import ChunkingService
 from app.services.document_service import DocumentService
 from app.services.document_text_extraction_service import DocumentTextExtractionService
 from app.services.embedding_provider import EmbeddingProvider, EmbeddingProviderError
-from app.services.rankers import rank_hits
+from app.services.search_service import SearchService
 
 
 class IndexingError(RuntimeError):
@@ -177,21 +177,13 @@ class IndexingService:
         self.db.commit()
         return count
 
-    def search(self, query: str, top_k: int, document_id: int | None = None, category: str | None = None, min_similarity: float | None = None, ranker: str | None = None):
-        """Embed a query, retrieve cosine candidates, and apply the selected ranker."""
-        query_vectors = self.embeddings.embed([query])
-        if len(query_vectors) != 1:
-            raise EmbeddingProviderError("Embedding provider did not return one vector for the query")
-        hits = self.repository.search(
-            query_vectors[0],
-            min(top_k * settings.reranker_candidate_multiplier, 1000),
-            self.embeddings.provider_name,
-            self.embeddings.model_name,
-            getattr(self.embeddings, "model_revision", None),
-            document_id,
-            category,
+    def search(self, query: str, top_k: int, document_id: int | None = None, category: str | None = None, min_similarity: float | None = None, search_type: str | None = None, reranker: str | None = None, legacy_ranker: str | None = None):
+        """Search with the selected retrieval mode and optional local reranker."""
+        if legacy_ranker and not search_type:
+            search_type = {"cosine": "dense", "bm25": "bm25", "hybrid_rrf": "hybrid", "cross_encoder": "dense"}[legacy_ranker]
+            if legacy_ranker == "cross_encoder" and not reranker:
+                reranker = "cross_encoder"
+        return SearchService(self.db, self.embeddings).search(
+            query=query, top_k=top_k, search_type=search_type, reranker=reranker,
+            document_id=document_id, category=category, min_similarity=min_similarity,
         )
-        if min_similarity is not None:
-            hits = [hit for hit in hits if hit[3] >= min_similarity]
-        hits, ranking = rank_hits(hits, query, ranker or settings.retrieval_ranker, settings.cross_encoder_model)
-        return query_vectors, hits[:top_k], ranking

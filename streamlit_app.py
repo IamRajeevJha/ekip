@@ -175,8 +175,14 @@ def show_rag_trace(trace):
             st.markdown(f"**{title}:** {step['provider']} / `{step['model']}` produced a {step['dimensions']} dimensional query vector in {step['duration_ms']} ms.")
             st.caption(f"First eight vector values: {step['vector_preview']}")
         elif step["step"] == "vector_match":
-            st.markdown(f"**{title}:** cosine retrieved {step['candidate_count']} candidates; `{step.get('ranker', 'cosine')}` ranked them, then {step['matched_count']} passed the {step['min_similarity']:.2f} threshold.")
-            st.caption(f"Ranking scores: {step.get('ranking_scores', step['top_scores'])} · {step['duration_ms']} ms")
+            if "search_type" in step:
+                st.markdown(f"**{title}:** `{step['search_type']}` search retrieved {step['matched_count']} results from {step['dense_candidate_count']} dense and {step['bm25_candidate_count']} BM25 candidates. Reranker: `{step['reranker']}`.")
+                if step.get("min_similarity") is not None:
+                    st.caption(f"Cosine similarity floor: {step['min_similarity']:.2f}")
+                st.caption(f"{step.get('score_type')} scores: {step.get('ranking_scores', [])} · {step['duration_ms']} ms")
+            else:
+                st.markdown(f"**{title}:** cosine similarity over {step['candidate_count']} candidates; `{step.get('ranker', 'cosine')}` reranked them.")
+                st.caption(f"Scores: {step.get('top_scores', [])} · {step['duration_ms']} ms")
         elif step["step"] == "context_assembly":
             st.markdown(f"**{title}:** included {len(step['source_citations'])} chunks ({', '.join(step['source_citations'])}), {step['prior_turns']} earlier turns, {step['context_characters']} context characters.")
         else:
@@ -214,7 +220,10 @@ with user_tab:
             if message.get("sources"):
                 with st.expander("Sources"):
                     for source in message["sources"]:
-                        st.markdown(f"**[{source['citation']}] {source['document_title']}** · v{source['document_version']} · similarity {source['similarity']:.3f}")
+                        score_label = f"{source.get('score_type', 'cosine')} {source.get('rank_score', source.get('similarity', 0.0)):.3f}"
+                        if source.get("similarity") is not None:
+                            score_label += f" · cosine {source['similarity']:.3f}"
+                        st.markdown(f"**[{source['citation']}] {source['document_title']}** · v{source['document_version']} · {score_label}")
                         st.write(source["text"])
             if message.get("usage"):
                 usage = message["usage"]
@@ -224,7 +233,8 @@ with user_tab:
                     show_rag_trace(message["trace"])
 
     prompt = st.chat_input("Ask a question about the indexed documents")
-    ranker = st.selectbox("Retrieval ranker", ["cosine", "bm25", "hybrid_rrf", "cross_encoder"], key="chat-ranker")
+    search_type = st.selectbox("Search type", ["dense", "bm25", "hybrid"], key="chat-search-type", help="Dense uses embedding similarity; BM25 searches all indexed text; hybrid fuses independent dense and BM25 results.")
+    reranker = st.selectbox("Reranker", ["none", "cross_encoder"], key="chat-reranker", help="The local cross-encoder can reorder retrieved candidates. Install and cache its model first.")
     prompt = prompt or st.session_state.pop("pending_question", None)
     if prompt:
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -235,14 +245,18 @@ with user_tab:
                 result = api("POST", "/chat/ask", json={
                     "question": prompt,
                     "conversation_id": st.session_state.conversation_id,
-                    "ranker": ranker,
+                    "search_type": search_type,
+                    "reranker": reranker,
                 })
             if result:
                 st.markdown(result["answer"])
                 if result["sources"]:
                     with st.expander("Sources"):
                         for source in result["sources"]:
-                            st.markdown(f"**[{source['citation']}] {source['document_title']}** · v{source['document_version']} · similarity {source['similarity']:.3f}")
+                            score_label = f"{source.get('score_type', 'cosine')} {source.get('rank_score', source.get('similarity', 0.0)):.3f}"
+                            if source.get("similarity") is not None:
+                                score_label += f" · cosine {source['similarity']:.3f}"
+                            st.markdown(f"**[{source['citation']}] {source['document_title']}** · v{source['document_version']} · {score_label}")
                             st.write(source["text"])
                 if result.get("trace"):
                     with st.expander("How the RAG answer was produced"):

@@ -67,6 +67,45 @@ def test_index_search_and_repeat_are_idempotent(client, monkeypatch):
     assert search.json()["results"][0]["embedding_model"] == "test-model-v1"
 
 
+def test_bm25_is_full_text_search_and_does_not_embed_query(client, monkeypatch):
+    provider = FakeEmbeddingProvider()
+    configure_provider(monkeypatch, provider)
+    document_id = upload_text(client, "policy.txt", "Expense reimbursement requires manager approval within ten business days.")
+    assert client.post(f"/api/v1/indexing/documents/{document_id}").status_code == 200
+    calls_after_indexing = provider.calls
+
+    response = client.post("/api/v1/indexing/search", json={
+        "query": "manager approval reimbursement", "search_type": "bm25", "top_k": 3,
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ranking"]["search_type"] == "bm25"
+    assert body["ranking"]["bm25_candidate_count"] == 1
+    assert body["model"] is None
+    assert body["results"][0]["document_id"] == document_id
+    assert body["results"][0]["similarity"] is None
+    assert body["results"][0]["score_type"] == "bm25"
+    assert provider.calls == calls_after_indexing
+
+
+def test_hybrid_search_fuses_independent_dense_and_bm25_candidates(client, monkeypatch):
+    provider = FakeEmbeddingProvider()
+    configure_provider(monkeypatch, provider)
+    document_id = upload_text(client, "faq.txt", "Password resets require identity verification with the support desk.")
+    assert client.post(f"/api/v1/indexing/documents/{document_id}").status_code == 200
+
+    response = client.post("/api/v1/indexing/search", json={
+        "query": "identity verification password reset", "search_type": "hybrid", "top_k": 3,
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ranking"]["search_type"] == "hybrid"
+    assert body["ranking"]["dense_candidate_count"] == 1
+    assert body["ranking"]["bm25_candidate_count"] == 1
+    assert body["results"][0]["document_id"] == document_id
+    assert body["results"][0]["score_type"] == "rrf"
+
+
 def test_index_uses_document_chunk_settings_and_request_overrides(client, monkeypatch):
     configure_provider(monkeypatch, FakeEmbeddingProvider())
     document_id = upload_text(client, "guide.txt", "Alpha topic has useful context. Beta topic explains a separate subject.")

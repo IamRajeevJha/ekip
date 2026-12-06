@@ -132,6 +132,28 @@ def test_similarity_floor_prevents_answering_from_weak_matches(client, monkeypat
     assert chat.calls == []
 
 
+def test_bm25_chat_search_skips_query_embedding_and_reports_lexical_score(client, monkeypatch):
+    _, chat = install_providers(client, monkeypatch)
+    uploaded = client.post("/api/v1/documents", files={
+        "file": ("runbook.txt", b"Restart the worker service after updating the deployment configuration.", "text/plain")
+    })
+    document_id = uploaded.json()["id"]
+    assert client.post(f"/api/v1/indexing/documents/{document_id}").status_code == 200
+
+    response = client.post("/api/v1/chat/ask", json={
+        "question": "How do I restart the worker?", "search_type": "bm25",
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["sources"][0]["document_id"] == document_id
+    assert body["sources"][0]["similarity"] is None
+    assert body["sources"][0]["score_type"] == "bm25"
+    assert body["trace"][0]["status"] == "skipped"
+    assert body["trace"][1]["search_type"] == "bm25"
+    assert "does not embed" in body["trace"][0]["reason"]
+    assert len(chat.calls) == 1
+
+
 def test_no_matching_documents_returns_clear_answer_without_chat_tokens(client, monkeypatch):
     _, chat = install_providers(client, monkeypatch)
     response = client.post("/api/v1/chat/ask", json={"question": "What is the project policy?"})
