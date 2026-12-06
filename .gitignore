@@ -8,5 +8,10 @@ pytest-cache-files-*/
 *.db
 storage/documents/**
 storage/temp/**
+storage/_pytest_scratch/
+tmpgmm6xvzp/
+tmp-chat-new-1206/
+tmp-chat-fresh-1206-a/
+.pytest-current/
 !storage/documents/.gitkeep
 !storage/temp/.gitkeep

@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     embedding_timeout_seconds: float = 120.0
     embedding_batch_size: int = 32
     embedding_keep_alive: str = "5m"
+    chat_provider: str = "ollama"
+    chat_model: str = "llama3.1:8b"
+    chat_timeout_seconds: float = 180.0
+    chat_num_ctx: int = 4096
+    chat_min_similarity: float = 0.2
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

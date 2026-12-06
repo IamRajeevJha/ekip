@@ -226,4 +226,23 @@ Acceptance:
 6. A documented laptop validation procedure installs/loads the configured model and passes the opt-in end-to-end test using actual sample PDF/DOCX documents and the live local model.
 7. Module 3 is not complete until this real local-model run has been executed and its model/configuration, test data description, and retrieval results are recorded as evidence.
 
+## 6. Grounded Q&A, Usage Metrics, and Streamlit UI
+
+- Answer user questions using retrieved active document chunks, with source citations and an insufficient-context response when no relevant content is found.
+- Keep chat generation behind a provider interface and configurable local model independent from the embedding model; Ollama is the initial local provider.
+- Suggest useful questions grounded in active indexed documents. Conversations may use a bounded number of prior turns for continuity; no sign-in or user identity is required for this local prototype.
+- Persist prompt/completion tokens, response latency, model/revision, question outcome, and retrieved source references. Show aggregate counts, token totals, average latency, model breakdown, and recent activity.
+- Show the RAG execution trace for each question: query embedding model/dimensions, vector matching method/scores/threshold, selected source chunks, and generation model/token usage/timing.
+- During ingestion, display the extracted chunk preview before indexing. After embedding, show chunk content, strategy metadata, model/dimensions, stage durations, and a short embedding-vector preview.
+- Provide a Streamlit interface with two tabs only: User for suggested questions and Q&A; Admin for upload/index/delete operations and usage metrics. Both tabs are unauthenticated in this prototype.
+- CI must test chat with fake embedding/chat providers and must not download or invoke local models.
+
+Acceptance:
+
+1. Questions about indexed PDF/DOCX/text content return cited answers with token counts.
+2. Questions with no relevant source return a clear insufficient-context message.
+3. Suggested questions use active indexed content and their model token usage is recorded.
+4. Metrics aggregate prompt/completion/total tokens, question outcomes, model usage, and response latency.
+5. The Streamlit User and Admin tabs complete their workflows through the API without authentication.
+
 ---

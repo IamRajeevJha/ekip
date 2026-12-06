@@ -1,17 +1,17 @@
-"""Run extraction, chunking, real Ollama embeddings, persistence, and search locally.
+"""Run local Ollama embedding/search and grounded chat checks against real content.
 
 Usage:
     ollama pull embeddinggemma
+    ollama pull llama3.1:8b
     python scripts/validate_local_indexing.py
 
-The validation uses current repository requirements and architecture content,
-converts it into temporary PDF/DOCX documents, and stores the test index in a
-temporary SQLite database. Nothing is written to the production database.
+The validation uses actual repository requirements and architecture content,
+converts it into PDF/DOCX documents, and uses in-memory SQLite. Uploaded files
+are removed after validation; nothing is written to the application database.
 """
 
 from io import BytesIO
 from pathlib import Path
-import tempfile
 import time
 import sys
 
@@ -29,7 +29,9 @@ from app.core.database import Base
 from app.services.chunking_service import ChunkingService
 from app.services.document_service import DocumentService
 from app.services.embedding_provider import OllamaEmbeddingProvider
+from app.services.chat_provider import OllamaChatProvider
 from app.services.indexing_service import IndexingService
+from app.services.rag_chat_service import RagChatService
 from app.services.storage_service import StorageService
 from app.storage.local_storage import LocalStorage
 import app.models  # noqa: F401 - register all SQLAlchemy models
@@ -73,22 +75,24 @@ def make_docx(source: str) -> bytes:
 
 
 def main() -> None:
-    """Run the local-model extraction, indexing, and expected-result smoke checks."""
+    """Run local embedding, retrieval, grounded Q&A, suggestions, and usage checks."""
     provider = OllamaEmbeddingProvider()
+    chat_provider = OllamaChatProvider()
     architecture = (ROOT / "docs" / "architecture.md").read_text(encoding="utf-8")
     requirements = (ROOT / "docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
     pdf_bytes = make_pdf(architecture)
     docx_bytes = make_docx(requirements)
 
-    with tempfile.TemporaryDirectory(prefix="module3-local-validation-") as temp:
-        root = Path(temp)
-        engine = create_engine(f"sqlite:///{root / 'validation.db'}", connect_args={"check_same_thread": False})
-        Base.metadata.create_all(engine)
-        try:
-            with Session(engine, expire_on_commit=False) as session:
-                documents = DocumentService(session, StorageService(LocalStorage(root / "storage")))
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine, expire_on_commit=False) as session:
+            documents = DocumentService(session, StorageService(LocalStorage(ROOT / "storage")))
+            created_ids = []
+            try:
                 pdf_document = documents.upload("architecture-sample.pdf", pdf_bytes, category="architecture")
                 word_document = documents.upload("requirements-sample.docx", docx_bytes, category="requirements")
+                created_ids.extend([pdf_document.id, word_document.id])
                 indexing = IndexingService(session, documents, provider, chunker=ChunkingService())
 
                 started = time.perf_counter()
@@ -106,12 +110,42 @@ def main() -> None:
                     print(f"PASS query: {query}")
                     print(f"  top result: {hits[0][2].title} (cosine similarity {hits[0][3]:.4f})")
 
+                chat = RagChatService(session, provider, chat_provider)
+                qa_started = time.perf_counter()
+                answer = chat.ask("What is STORAGE_ROOT used for?", top_k=5)
+                qa_elapsed = time.perf_counter() - qa_started
+                architecture_source_index = next(
+                    (position for position, source in enumerate(answer["sources"]) if source["document_id"] == pdf_document.id),
+                    None,
+                )
+                if architecture_source_index is None:
+                    cited = [source["document_title"] for source in answer["sources"]]
+                    raise SystemExit(f"Grounded Q&A did not retrieve the architecture PDF: {cited}")
+                if f"[S{architecture_source_index + 1}]" not in answer["answer"]:
+                    raise SystemExit(f"Grounded answer omitted its source citation: {answer['answer']}")
+                expected_trace = ["query_embedding", "vector_match", "context_assembly", "chat_generation"]
+                if [step["step"] for step in answer["trace"]] != expected_trace:
+                    raise SystemExit(f"RAG trace is incomplete: {answer['trace']}")
+                suggestions = chat.suggestions(count=3)
+                if not suggestions["suggestions"]:
+                    raise SystemExit("The local chat model did not suggest a question from the sample documents")
+                print(f"PASS grounded Q&A: {answer['answer']}")
+                print(f"  top citation: {answer['sources'][0]['document_title']} (similarity {answer['sources'][0]['similarity']:.4f})")
+                print(f"  chat_model={chat_provider.model_name} revision={chat_provider.model_revision} context={chat_provider.num_ctx}")
+                print(f"  usage={answer['usage']} elapsed_seconds={qa_elapsed:.2f}")
+                print(f"  RAG stages={[(step['step'], step.get('duration_ms'), step.get('matched_count')) for step in answer['trace']]}")
+                print(f"PASS suggestions: {suggestions['suggestions']}")
+                print(f"  suggestion_usage={suggestions['usage']}")
+
                 print(f"provider={provider.provider_name} model={provider.model_name}")
                 print(f"model_revision={provider.model_revision}")
                 print(f"documents={len(indexed)} chunks={sum(item.chunk_count for item in indexed)} dimensions={indexed[0].dimensions}")
                 print(f"indexing_elapsed_seconds={elapsed_seconds:.2f}")
-        finally:
-            engine.dispose()
+            finally:
+                for document_id in created_ids:
+                    documents.delete(document_id)
+    finally:
+        engine.dispose()
 
 
 if __name__ == "__main__":

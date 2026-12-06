@@ -21,6 +21,9 @@ class IndexResponse(BaseModel):
     model_revision: str | None
     dimensions: int | None
     chunk_count: int
+    extraction_duration_ms: int = 0
+    chunking_duration_ms: int = 0
+    embedding_duration_ms: int = 0
     chunking_config: dict[str, Any]
     error_message: str | None
     created_at: datetime | None
@@ -57,3 +60,35 @@ class SearchResponse(BaseModel):
     model_revision: str | None
     result_count: int
     results: list[SearchResult]
+
+
+class IndexedChunkInspection(BaseModel):
+    chunk_id: int
+    chunk_index: int
+    text: str
+    start_char: int
+    end_char: int
+    content_hash: str
+    metadata: dict[str, Any]
+    embedding_dimensions: int
+    embedding_norm: float
+    embedding_preview: list[float]
+
+
+class DocumentIndexInspection(BaseModel):
+    document_id: int
+    index_id: int
+    status: str
+    provider: str
+    model: str
+    model_revision: str | None
+    dimensions: int | None
+    chunk_count: int
+    chunking_config: dict[str, Any]
+    extraction_duration_ms: int
+    chunking_duration_ms: int
+    embedding_duration_ms: int
+    chunks: list[IndexedChunkInspection]
+    offset: int
+    limit: int
+    has_more: bool

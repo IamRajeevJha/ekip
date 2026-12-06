@@ -57,25 +57,28 @@ Chunking algorithms use a strategy interface in `app/services/chunking_strategie
 
 Module 3 persists indexed chunks and their embeddings in PostgreSQL with pgvector. It uses a local Ollama model by default through an `EmbeddingProvider` interface. Configure `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_TIMEOUT_SECONDS`, `EMBEDDING_BATCH_SIZE`, and `EMBEDDING_KEEP_ALIVE` in `.env`; changing the model creates a separate index generation, and search only returns vectors compatible with the currently configured model revision and dimensions.
 
+The implemented RAG path is document extraction → chunking → local dense embeddings → pgvector storage → query embedding → cosine retrieval → context assembly → local answer with source citations. Hybrid keyword/vector search and reranking are not implemented in this module yet.
+
 ### Install and run the local model
 
 Install Ollama on the laptop, start its local service, then download the configured model once:
 
 ```powershell
 ollama pull embeddinggemma
+ollama pull llama3.1:8b
 ```
 
 The application generates document and query embeddings locally. Model weights are downloaded separately; document text is not sent to a cloud embedding provider by default. Set `EMBEDDING_MODEL` in `.env` to switch models.
 
 ### Validate with real documents and the model
 
-This opt-in smoke test converts the repository's actual architecture and requirements content into temporary PDF and DOCX files, then extracts, chunks, embeds, persists, and searches them using the configured local model. It uses a temporary SQLite database and storage folder, so it does not alter your application database.
+This opt-in smoke test converts the repository's actual architecture and requirements content into PDF and DOCX files, then extracts, chunks, embeds, persists, and searches them using the configured local models. It also runs grounded Q&A with citations and generates suggested questions. It uses an in-memory SQLite database and deletes its temporary uploaded files, so it does not alter your application database.
 
 ```powershell
 python scripts/validate_local_indexing.py
 ```
 
-The script reports the model/revision, vector dimensions, indexing time, and checks that distinctive queries retrieve the expected source document. GitHub Actions uses fake embeddings so CI does not download or start a model.
+The script reports both models/revisions, vector dimensions, indexing and Q&A time, token usage, and checks retrieval, answer citations, and grounded suggestions. GitHub Actions uses fake embedding/chat providers so CI does not download or start a model.
 
 The latest executed model and retrieval evidence is recorded in [docs/module3-local-validation.md](docs/module3-local-validation.md).
 
@@ -85,6 +88,29 @@ The latest executed model and retrieval evidence is recorded in [docs/module3-lo
 - `GET /api/v1/indexing/documents/{document_id}/status` returns the latest generation, model identity, progress, and failures.
 - `DELETE /api/v1/indexing/documents/{document_id}` removes all of the document's chunk and vector generations.
 - `POST /api/v1/indexing/search` embeds a query locally and returns ranked chunks with document/version provenance.
+- `GET /api/v1/indexing/documents/{document_id}/chunks` shows each stored chunk, offsets, strategy metadata, embedding dimensions/norm, and a short vector preview. It also reports extraction, chunking, and embedding times.
+
+### Grounded questions and usage metrics
+
+Module 3 also includes anonymous RAG question answering. Configure `CHAT_PROVIDER` and `CHAT_MODEL` (default `ollama` and `llama3.1:8b`); chat calls use the same local Ollama service URL as the embedding provider. Pull the chat model once with `ollama pull llama3.1:8b`. `CHAT_NUM_CTX` limits the local context window (default 4096, adjustable for available memory); `CHAT_MIN_SIMILARITY` sets the default relevance floor (0.2), which each question can override. Answers use retrieved chunks, include source citations, and report prompt/completion token counts. Conversations are assigned an anonymous ID and the latest turns are used as context. Suggested questions are generated from active indexed documents.
+
+- `POST /api/v1/chat/ask` answers a question and returns citations, latency, and token usage.
+- Each chat answer includes a `trace` showing query embedding, cosine matching, context assembly, and model generation, including vector dimensions, match scores, source chunk IDs, model, tokens, and stage timings.
+- `GET /api/v1/chat/suggestions` generates questions from active indexed content.
+- `GET /api/v1/chat/conversations/{conversation_id}` returns persisted conversation turns.
+- `GET /api/v1/chat/metrics` reports question outcomes, prompt/completion/total tokens, latency, model breakdown, and recent activity.
+
+### Streamlit interface
+
+Install the optional UI dependencies and run Streamlit in a second terminal while the API and Ollama are running:
+
+```powershell
+python -m pip install -r requirements-ui.txt
+$env:API_BASE_URL = "http://127.0.0.1:8000"
+streamlit run streamlit_app.py
+```
+
+The UI has a **User** tab for suggested questions, cited Q&A, and an expandable RAG execution trace. The **Admin** tab previews extracted chunks before indexing, then shows saved chunk contents and embedding metadata after indexing, plus uploads, deletion, and token/latency metrics. Both are unauthenticated as requested. Keep the API/UI on a trusted local machine or network; this prototype does not enforce access control.
 
 For PostgreSQL vector persistence, start the included pgvector-enabled service with `docker compose up -d postgres`, configure `.env` from `.env.example`, and start the API. SQLite is used by the automated test suite and the local-model smoke test; PostgreSQL/pgvector integration requires Docker Desktop to be running.
 

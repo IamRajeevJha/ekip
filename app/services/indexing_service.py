@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import hashlib
 import json
+import time
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -100,9 +101,12 @@ class IndexingService:
             generation.chunks.clear()
         self.db.commit()
         generation_id = generation.id
+        extraction_duration_ms = chunking_duration_ms = embedding_duration_ms = 0
 
         try:
+            step_started = time.perf_counter()
             text = self.extractor.extract(version.file_name, content)
+            extraction_duration_ms = round((time.perf_counter() - step_started) * 1000)
             chunk_request = ChunkingRequest(
                 text=text,
                 file_name=version.file_name,
@@ -110,9 +114,13 @@ class IndexingService:
                 document_metadata=metadata,
                 **chunk_config,
             )
+            step_started = time.perf_counter()
             selected_strategy, chunks = self.chunker.chunk(chunk_request)
+            chunking_duration_ms = round((time.perf_counter() - step_started) * 1000)
             texts = [chunk.text for chunk in chunks]
+            step_started = time.perf_counter()
             vectors = self.embeddings.embed(texts)
+            embedding_duration_ms = round((time.perf_counter() - step_started) * 1000)
             if len(vectors) != len(chunks):
                 raise IndexingError("Embedding provider returned a different number of vectors than chunks")
             dimensions = len(vectors[0]) if vectors else 0
@@ -134,6 +142,9 @@ class IndexingService:
             self.repository.save_chunks(generation, persisted_chunks, dimensions)
             self.repository.activate(generation)
             generation.error_message = None
+            generation.extraction_duration_ms = extraction_duration_ms
+            generation.chunking_duration_ms = chunking_duration_ms
+            generation.embedding_duration_ms = embedding_duration_ms
             generation.completed_at = datetime.now(timezone.utc)
             self.db.commit()
             return generation
@@ -144,6 +155,9 @@ class IndexingService:
                 failed.status = "FAILED"
                 failed.is_active = False
                 failed.error_message = str(exc)[:4000]
+                failed.extraction_duration_ms = extraction_duration_ms
+                failed.chunking_duration_ms = chunking_duration_ms
+                failed.embedding_duration_ms = embedding_duration_ms
                 failed.completed_at = datetime.now(timezone.utc)
                 self.db.commit()
             if isinstance(exc, (IndexingError, EmbeddingProviderError)):

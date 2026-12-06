@@ -48,6 +48,8 @@ Module 1 owns document and version lifecycle. It does not own text extraction, O
 - Make indexing idempotent for a document version and configuration. A new document version must be indexed separately; deleting a document must remove its chunks and vectors.
 - Report indexing status, timestamps, and actionable failures. Start with synchronous processing suitable for a laptop; keep the service boundary ready for a future worker without introducing a broker in this module.
 - Provide an API to index/reindex a document, inspect index status, remove its index, and search indexed chunks with a configurable result limit and metadata filters.
+- Expose an index-inspection view with chunk text, offsets, selected strategy metadata, embedding model/dimensions, and a limited vector preview; record extraction, chunking, and embedding durations.
+- Return a per-question RAG trace describing query embedding, vector-match scores/threshold, context source chunks, generation model, tokens, and stage timings. The UI must render these stages for users and administrators.
 - Keep embeddings and large model artifacts out of Git. CI must test provider behavior with a fake provider and must not download a model or require Ollama to be running.
 
 ### Acceptance criteria
@@ -61,6 +63,17 @@ Module 1 owns document and version lifecycle. It does not own text extraction, O
 7. Unit and API tests run in GitHub Actions without a local model download or live Ollama service.
 8. A documented local validation run succeeds with a real configured model and non-mocked document content, and confirms that search returns the expected relevant sample chunk.
 9. Module 3 is not considered complete until that local run has actually been performed and its model/configuration and results are recorded as implementation evidence.
+10. A local chat model answers from retrieved source chunks, adds citations, and reports prompt/completion token usage; it avoids answering when no relevant content is retrieved.
+11. Suggested questions are grounded in indexed documents, and chat metrics include outcomes, token totals, model breakdown, and latency.
+12. A two-tab Streamlit interface provides User Q&A and Admin document/metrics workflows; chat and UI tests run in CI with fake providers.
+
+### Q&A, token metrics, and UI requirements
+
+- Answer questions from retrieved active document chunks, cite source documents, and clearly report insufficient context when there are no matching indexed chunks.
+- Keep chat generation behind a provider interface, configurable independently from embeddings; Ollama is the local default.
+- Generate suggested questions from active indexed content and persist anonymous conversation turns with bounded history for continuity.
+- Record question status, model/revision, retrieved source metadata, prompt/completion tokens, and latency. Expose aggregate metrics by model and recent activity.
+- Provide a Streamlit UI with exactly two tabs: User for suggestions and cited Q&A; Admin for document upload, indexing/deletion, and token/latency metrics. Authentication is intentionally omitted for this local prototype.
 
 ## Local Embedding Research and Decision
 

@@ -1,12 +1,22 @@
 from typing import Annotated
+import math
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.document_index import DocumentIndex
-from app.schemas.indexing import IndexRequest, IndexResponse, SearchRequest, SearchResponse, SearchResult
+from app.models.document_index import DocumentChunk, DocumentIndex
+from app.schemas.indexing import (
+    DocumentIndexInspection,
+    IndexRequest,
+    IndexResponse,
+    IndexedChunkInspection,
+    SearchRequest,
+    SearchResponse,
+    SearchResult,
+)
 from app.services.document_service import DocumentService
 from app.services.embedding_provider import EmbeddingProviderError, OllamaEmbeddingProvider
 from app.services.indexing_service import IndexingError, IndexingService
@@ -49,6 +59,9 @@ def _response(generation: DocumentIndex) -> IndexResponse:
         model_revision=generation.model_revision,
         dimensions=generation.dimensions,
         chunk_count=generation.chunk_count,
+        extraction_duration_ms=generation.extraction_duration_ms,
+        chunking_duration_ms=generation.chunking_duration_ms,
+        embedding_duration_ms=generation.embedding_duration_ms,
         chunking_config=generation.chunking_config,
         error_message=generation.error_message,
         created_at=generation.created_at,
@@ -89,6 +102,56 @@ def get_index_status(document_id: int, service: IndexingService = Depends(get_in
     if generation is None:
         raise HTTPException(status_code=404, detail="Document has not been indexed")
     return _response(generation)
+
+
+@router.get(
+    "/documents/{document_id}/chunks",
+    response_model=DocumentIndexInspection,
+    summary="Inspect indexed chunks and embedding metadata",
+    description="Show the selected chunking configuration, stage timings, chunk text and metadata, embedding dimension/norm, and a small vector preview without returning full vectors.",
+)
+def inspect_document_index(
+    document_id: int,
+    service: IndexingService = Depends(get_indexing_service),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+):
+    """Return chunk and embedding diagnostics for the latest document index."""
+    generation = service.status(document_id)
+    if generation is None:
+        raise HTTPException(status_code=404, detail="Document has not been indexed")
+    chunks = service.db.scalars(
+        select(DocumentChunk)
+        .where(DocumentChunk.document_index_id == generation.id)
+        .order_by(DocumentChunk.chunk_index)
+        .offset(offset)
+        .limit(limit + 1)
+    ).all()
+    page = chunks[:limit]
+    inspected = []
+    for chunk in page:
+        vector = chunk.embedding
+        if isinstance(vector, str):
+            vector = [float(value) for value in vector.strip("[]").split(",") if value]
+        values = [float(value) for value in vector]
+        inspected.append(IndexedChunkInspection(
+            chunk_id=chunk.id, chunk_index=chunk.chunk_index, text=chunk.text,
+            start_char=chunk.start_char, end_char=chunk.end_char,
+            content_hash=chunk.content_hash, metadata=chunk.chunk_metadata,
+            embedding_dimensions=len(values),
+            embedding_norm=round(math.sqrt(sum(value * value for value in values)), 6),
+            embedding_preview=[round(value, 6) for value in values[:8]],
+        ))
+    return DocumentIndexInspection(
+        document_id=document_id, index_id=generation.id, status=generation.status,
+        provider=generation.provider_name, model=generation.model_name,
+        model_revision=generation.model_revision, dimensions=generation.dimensions,
+        chunk_count=generation.chunk_count, chunking_config=generation.chunking_config,
+        extraction_duration_ms=generation.extraction_duration_ms,
+        chunking_duration_ms=generation.chunking_duration_ms,
+        embedding_duration_ms=generation.embedding_duration_ms,
+        chunks=inspected, offset=offset, limit=limit, has_more=len(chunks) > limit,
+    )
 
 
 @router.delete("/documents/{document_id}", summary="Delete document index", description="Remove all persisted chunks and embedding generations for a document.")
