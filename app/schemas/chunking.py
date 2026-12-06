@@ -26,3 +26,12 @@ class ChunkingResponse(BaseModel):
     selected_strategy: str
     chunk_count: int
     chunks: list[TextChunk]
+
+
+class StoredDocumentChunkingRequest(BaseModel):
+    """Optional per-run overrides when chunking a document already in storage."""
+
+    strategy: str | None = Field(default=None, min_length=1, description="Override the document's configured strategy")
+    chunk_size: int | None = Field(default=None, ge=1, le=20000, description="Override the configured chunk size")
+    chunk_overlap: int | None = Field(default=None, ge=0, le=5000, description="Override the configured overlap")
+    semantic_threshold: float | None = Field(default=None, ge=0, le=1, description="Override the semantic strategy threshold")
