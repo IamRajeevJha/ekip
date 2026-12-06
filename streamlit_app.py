@@ -1,5 +1,6 @@
 """Two-tab anonymous Streamlit interface for document Q&A and administration."""
 
+import json
 import os
 import uuid
 
@@ -45,7 +46,7 @@ def show_index_inspection(inspection):
         "chunk": chunk["chunk_index"], "characters": chunk["end_char"] - chunk["start_char"],
         "source range": f"{chunk['start_char']}–{chunk['end_char']}", "strategy": chunk["metadata"].get("strategy", ""),
         "embedding dimensions": chunk["embedding_dimensions"], "vector norm": chunk["embedding_norm"],
-    } for chunk in inspection["chunks"]], use_container_width=True, hide_index=True)
+    } for chunk in inspection["chunks"]], width="stretch", hide_index=True)
     selected_index = st.selectbox(
         "Inspect chunk text and its embedding preview",
         options=list(range(len(inspection["chunks"]))),
@@ -55,8 +56,17 @@ def show_index_inspection(inspection):
     chunk = inspection["chunks"][selected_index]
     st.text_area("Text sent to embedding model", chunk["text"], height=170, disabled=True, key=f"chunk-text-{chunk['chunk_id']}")
     st.caption(f"SHA-256: {chunk['content_hash']} · metadata: {chunk['metadata']}")
-    st.write("First eight embedding values (the full vector is stored internally):")
+    st.write(f"Embedding preview · {chunk['embedding_dimensions']} dimensions · norm {chunk['embedding_norm']}")
     st.code(str(chunk["embedding_preview"]))
+    if st.button("Load full embedding vector", key=f"load-vector-{chunk['chunk_id']}"):
+        vector = api("GET", f"/indexing/documents/{inspection['document_id']}/chunks/{chunk['chunk_index']}/embedding")
+        if vector:
+            st.session_state.full_embedding = vector
+    full_embedding = st.session_state.get("full_embedding") or {}
+    if full_embedding.get("chunk_id") == chunk["chunk_id"]:
+        st.caption(f"Complete stored vector · {full_embedding['dimensions']} values · `{full_embedding['model']}`")
+        st.dataframe([{"dimension": index, "value": value} for index, value in enumerate(full_embedding["vector"])], height=280, width="stretch", hide_index=True)
+        st.line_chart({"value": full_embedding["vector"]}, height=180)
     if inspection["has_more"]:
         st.caption(f"Showing {inspection['offset'] + len(inspection['chunks'])} of {inspection['chunk_count']} chunks.")
     page_columns = st.columns(2)
@@ -171,9 +181,9 @@ with admin_tab:
         cards[4].metric("Avg response", f"{metrics['average_response_ms']:.0f} ms")
         st.write(f"Successful: {metrics['successful_questions']} · Failed: {metrics['failed_questions']} · Suggestion generations: {metrics['suggestion_generations']}")
         with st.expander("Usage by model"):
-            st.dataframe(metrics["by_model"], use_container_width=True, hide_index=True)
+            st.dataframe(metrics["by_model"], width="stretch", hide_index=True)
         with st.expander("Recent activity"):
-            st.dataframe(metrics["recent"], use_container_width=True, hide_index=True)
+            st.dataframe(metrics["recent"], width="stretch", hide_index=True)
 
     st.divider()
     st.markdown("#### Upload and index a document")
@@ -206,7 +216,7 @@ with admin_tab:
         st.dataframe([{
             "chunk": chunk["index"], "characters": len(chunk["text"]),
             "source range": f"{chunk['start_char']}–{chunk['end_char']}", "metadata": chunk["metadata"],
-        } for chunk in chunk_preview["chunks"]], use_container_width=True, hide_index=True)
+        } for chunk in chunk_preview["chunks"]], width="stretch", hide_index=True)
         preview_choice = st.selectbox("Preview chunk text", range(len(chunk_preview["chunks"])), key=f"preview-chunk-{preview_document['id']}")
         st.text_area("Chunk content", chunk_preview["chunks"][preview_choice]["text"], height=170, disabled=True, key=f"preview-text-{preview_document['id']}")
         if st.button("Generate and store embeddings", type="primary", key=f"index-upload-{preview_document['id']}"):
@@ -220,46 +230,122 @@ with admin_tab:
                     inspection = requests.get(f"{API}/indexing/documents/{preview_document['id']}/chunks", timeout=180)
                     inspection.raise_for_status()
                     st.session_state.index_inspection = inspection.json()
+                    st.session_state["admin-selected-document"] = preview_document["id"]
                     progress.update(label="Embedding and indexing complete", state="complete")
                     st.rerun()
                 except requests.RequestException as exc:
                     progress.update(label="Indexing failed", state="error")
                     st.error(f"Indexing failed: {exc.response.text if exc.response is not None else exc}")
 
-    if st.session_state.get("index_inspection"):
-        st.markdown("##### What was indexed and embedded")
-        show_index_inspection(st.session_state.index_inspection)
-
     st.markdown("#### Documents")
     docs = api("GET", "/documents", params={"page": 1, "page_size": 100})
-    if docs:
+    if docs and docs.get("items"):
+        st.caption("Select a document below to update its details or file version, inspect its complete chunk embeddings, reindex it, or delete it.")
+        status_by_id = {}
         for document in docs["items"]:
-            with st.container(border=True):
-                col_info, col_status, col_index, col_inspect, col_delete = st.columns([5, 3, 1, 2, 1])
-                col_info.markdown(f"**{document['title']}**  \nID {document['id']} · {document['category'] or 'uncategorized'} · v{document['current_version']}")
-                status = api("GET", f"/indexing/documents/{document['id']}/status", quiet_not_found=True)
-                col_status.write(f"{status['status']} · {status['chunk_count']} chunks · {status['model']}" if status else "Not indexed")
-                if col_index.button("Reindex", key=f"reindex-{document['id']}"):
-                    indexed = api("POST", f"/indexing/documents/{document['id']}", json={}, timeout=600)
-                    if indexed:
-                        st.success(f"Index status: {indexed['status']}, {indexed['chunk_count']} chunks")
+            status_by_id[document["id"]] = api("GET", f"/indexing/documents/{document['id']}/status", quiet_not_found=True)
+        st.dataframe([{
+            "ID": document["id"], "Document": document["title"],
+            "Category": document["category"] or "uncategorized", "Version": document["current_version"],
+            "Document status": document["status"],
+            "Index": (status_by_id[document["id"]] or {}).get("status", "Not indexed"),
+            "Chunks": (status_by_id[document["id"]] or {}).get("chunk_count", 0),
+            "Embedding model": (status_by_id[document["id"]] or {}).get("model", "—"),
+        } for document in docs["items"]], width="stretch", hide_index=True)
+
+        doc_by_id = {document["id"]: document for document in docs["items"]}
+        last_inspection = st.session_state.get("index_inspection") or {}
+        default_document_id = last_inspection.get("document_id")
+        selected_id = st.selectbox(
+            "Choose a document to manage",
+            options=list(doc_by_id),
+            format_func=lambda document_id: f"{doc_by_id[document_id]['title']} · ID {document_id}",
+            index=list(doc_by_id).index(default_document_id) if default_document_id in doc_by_id else 0,
+            key="admin-selected-document",
+        )
+        selected_document = doc_by_id[selected_id]
+        selected_status = status_by_id[selected_id]
+        action_tabs = st.tabs(["Update document", "Inspect chunks & embeddings", "Reindex / delete"])
+
+        with action_tabs[0]:
+            st.caption("Edit document details and custom chunking settings. Reindex after changing chunk settings to apply them to stored vectors.")
+            with st.form(f"edit-document-{selected_id}"):
+                edit_title = st.text_input("Title", value=selected_document["title"])
+                edit_category = st.text_input("Category", value=selected_document["category"] or "")
+                edit_tags = st.text_input("Tags (comma separated)", value=", ".join(selected_document["tags"]))
+                edit_metadata = st.text_area(
+                    "Custom metadata (JSON)",
+                    value=json.dumps(selected_document["custom_metadata"], indent=2),
+                    height=180,
+                    help="Keep the existing metadata or edit it. Chunking defaults can be set under the 'chunking' key.",
+                )
+                save_metadata = st.form_submit_button("Save document changes", type="primary")
+            if save_metadata:
+                try:
+                    if not edit_title.strip():
+                        raise ValueError("Title cannot be empty.")
+                    metadata = json.loads(edit_metadata or "{}")
+                    if not isinstance(metadata, dict):
+                        raise ValueError("Custom metadata must be a JSON object.")
+                    updated = api("PATCH", f"/documents/{selected_id}", json={
+                        "title": edit_title.strip(), "category": edit_category.strip() or None,
+                        "tags": [tag.strip() for tag in edit_tags.split(",") if tag.strip()],
+                        "custom_metadata": metadata,
+                    })
+                    if updated:
+                        st.success(f"Updated '{updated['title']}'.")
                         st.rerun()
-                if col_inspect.button("Inspect chunks", key=f"inspect-{document['id']}"):
-                    st.session_state.inspect_document_id = document["id"]
+                except (json.JSONDecodeError, ValueError) as exc:
+                    st.error(f"Could not save metadata: {exc}")
+            st.divider()
+            replacement_file = st.file_uploader("Upload a replacement as the next document version", key=f"version-file-{selected_id}")
+            if replacement_file and st.button("Upload new version", key=f"version-upload-{selected_id}"):
+                try:
+                    response = requests.post(
+                        f"{API}/documents/{selected_id}/versions",
+                        files={"file": (replacement_file.name, replacement_file.getvalue(), replacement_file.type or "application/octet-stream")},
+                        timeout=180,
+                    )
+                    response.raise_for_status()
+                    st.session_state.pop("index_inspection", None)
+                    st.success("New version saved. Reindex the document to generate vectors for this version.")
                     st.rerun()
-                if col_delete.button("Delete", key=f"delete-{document['id']}"):
-                    if api("DELETE", f"/documents/{document['id']}") is not None:
-                        st.rerun()
+                except requests.RequestException as exc:
+                    st.error(f"Version upload failed: {exc.response.text if exc.response is not None else exc}")
+
+        with action_tabs[1]:
+            st.markdown(f"**{selected_document['title']}** · {selected_status['chunk_count'] if selected_status else 0} chunks · {selected_status['model'] if selected_status else 'not indexed'}")
+            if selected_status and st.button("Load chunks and embeddings", type="primary", key=f"load-inspection-{selected_id}"):
+                inspection = api("GET", f"/indexing/documents/{selected_id}/chunks", params={"offset": 0, "limit": 100})
+                if inspection:
+                    st.session_state.index_inspection = inspection
+                    st.session_state.inspect_document_id = selected_id
+                    st.session_state.full_embedding = None
+                    st.rerun()
+            current_inspection = st.session_state.get("index_inspection") or {}
+            if current_inspection.get("document_id") == selected_id:
+                show_index_inspection(current_inspection)
+            elif not selected_status:
+                st.info("This document has not been indexed. Index it first to inspect its embeddings.")
+
+        with action_tabs[2]:
+            if st.button("Reindex document", key=f"reindex-{selected_id}", disabled=not bool(selected_status)):
+                with st.spinner("Re-extracting, chunking, and regenerating vectors..."):
+                    indexed = api("POST", f"/indexing/documents/{selected_id}", json={}, timeout=600)
+                if indexed:
+                    st.success(f"Reindexed {indexed['chunk_count']} chunks using {indexed['model']} ({indexed['dimensions']} dimensions).")
+                    st.rerun()
+            st.divider()
+            confirm_delete = st.checkbox(f"I understand this permanently deletes {selected_document['title']} and its stored files", key=f"confirm-delete-{selected_id}")
+            if st.button("Delete selected document", type="secondary", disabled=not confirm_delete, key=f"delete-{selected_id}"):
+                deleted = api("DELETE", f"/documents/{selected_id}")
+                if deleted is not None:
+                    st.session_state.pop("index_inspection", None)
+                    st.session_state.pop("inspect_document_id", None)
+                    st.success("Document and its indexed vectors were deleted.")
+                    st.rerun()
+    else:
+        st.info("No documents are stored yet. Upload a document above; update, embedding inspection, reindex, and delete controls appear here afterward.")
 
     if st.button("Refresh metrics and documents"):
         st.rerun()
-
-    if st.session_state.get("inspect_document_id"):
-        selected_id = st.session_state.inspect_document_id
-        previous_inspection = st.session_state.get("index_inspection") or {}
-        offset = previous_inspection.get("offset", 0) if previous_inspection.get("document_id") == selected_id else 0
-        inspection = api("GET", f"/indexing/documents/{selected_id}/chunks", params={"offset": offset, "limit": 100})
-        if inspection:
-            st.session_state.index_inspection = inspection
-            st.markdown("#### Indexed chunk and embedding inspection")
-            show_index_inspection(inspection)

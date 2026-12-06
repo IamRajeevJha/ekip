@@ -113,6 +113,10 @@ def test_index_inspection_shows_chunks_embedding_preview_and_stage_timings(clien
     assert body["chunks"][0]["text"]
     assert body["chunks"][0]["embedding_dimensions"] == 64
     assert len(body["chunks"][0]["embedding_preview"]) == 8
+    full_vector = client.get(f"/api/v1/indexing/documents/{document_id}/chunks/0/embedding")
+    assert full_vector.status_code == 200, full_vector.text
+    assert full_vector.json()["dimensions"] == 64
+    assert len(full_vector.json()["vector"]) == 64
 
 
 def test_similarity_floor_prevents_answering_from_weak_matches(client, monkeypatch):

@@ -92,3 +92,14 @@ class DocumentIndexInspection(BaseModel):
     offset: int
     limit: int
     has_more: bool
+
+
+class EmbeddingVectorInspection(BaseModel):
+    document_id: int
+    index_id: int
+    chunk_id: int
+    chunk_index: int
+    provider: str
+    model: str
+    dimensions: int
+    vector: list[float]

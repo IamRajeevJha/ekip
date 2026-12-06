@@ -89,6 +89,7 @@ The latest executed model and retrieval evidence is recorded in [docs/module3-lo
 - `DELETE /api/v1/indexing/documents/{document_id}` removes all of the document's chunk and vector generations.
 - `POST /api/v1/indexing/search` embeds a query locally and returns ranked chunks with document/version provenance.
 - `GET /api/v1/indexing/documents/{document_id}/chunks` shows each stored chunk, offsets, strategy metadata, embedding dimensions/norm, and a short vector preview. It also reports extraction, chunking, and embedding times.
+- `GET /api/v1/indexing/documents/{document_id}/chunks/{chunk_index}/embedding` returns the complete vector for one chunk for local diagnostics.
 
 ### Grounded questions and usage metrics
 
@@ -110,7 +111,7 @@ $env:API_BASE_URL = "http://127.0.0.1:8000"
 streamlit run streamlit_app.py
 ```
 
-The UI has a **User** tab for suggested questions, cited Q&A, and an expandable RAG execution trace. The **Admin** tab previews extracted chunks before indexing, then shows saved chunk contents and embedding metadata after indexing, plus uploads, deletion, and token/latency metrics. Both are unauthenticated as requested. Keep the API/UI on a trusted local machine or network; this prototype does not enforce access control.
+The UI has a **User** tab for suggested questions, cited Q&A, and an expandable RAG execution trace. The **Admin** tab previews extracted chunks before indexing; lets an admin edit title/category/tags/custom metadata or upload a new version; and provides per-document chunk text, complete embedding inspection, reindex, and confirmed deletion. It also shows token/latency metrics. Both tabs are unauthenticated as requested. Keep the API/UI on a trusted local machine or network; this prototype does not enforce access control.
 
 For PostgreSQL vector persistence, start the included pgvector-enabled service with `docker compose up -d postgres`, configure `.env` from `.env.example`, and start the API. SQLite is used by the automated test suite and the local-model smoke test; PostgreSQL/pgvector integration requires Docker Desktop to be running.
 

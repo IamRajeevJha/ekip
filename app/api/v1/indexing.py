@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.models.document_index import DocumentChunk, DocumentIndex
 from app.schemas.indexing import (
     DocumentIndexInspection,
+    EmbeddingVectorInspection,
     IndexRequest,
     IndexResponse,
     IndexedChunkInspection,
@@ -151,6 +152,34 @@ def inspect_document_index(
         chunking_duration_ms=generation.chunking_duration_ms,
         embedding_duration_ms=generation.embedding_duration_ms,
         chunks=inspected, offset=offset, limit=limit, has_more=len(chunks) > limit,
+    )
+
+
+@router.get(
+    "/documents/{document_id}/chunks/{chunk_index}/embedding",
+    response_model=EmbeddingVectorInspection,
+    summary="Inspect a chunk's complete embedding vector",
+    description="Return the full numeric embedding for one chunk, along with its model and dimension metadata. Intended for local diagnostics.",
+)
+def inspect_chunk_embedding(document_id: int, chunk_index: int, service: IndexingService = Depends(get_indexing_service)):
+    """Return the complete stored vector for one chunk in the latest index."""
+    generation = service.status(document_id)
+    if generation is None:
+        raise HTTPException(status_code=404, detail="Document has not been indexed")
+    chunk = service.db.scalar(select(DocumentChunk).where(
+        DocumentChunk.document_index_id == generation.id,
+        DocumentChunk.chunk_index == chunk_index,
+    ))
+    if chunk is None:
+        raise HTTPException(status_code=404, detail="Chunk not found in the latest index")
+    vector = chunk.embedding
+    if isinstance(vector, str):
+        vector = [float(value) for value in vector.strip("[]").split(",") if value]
+    values = [float(value) for value in vector]
+    return EmbeddingVectorInspection(
+        document_id=document_id, index_id=generation.id, chunk_id=chunk.id,
+        chunk_index=chunk.chunk_index, provider=generation.provider_name,
+        model=generation.model_name, dimensions=len(values), vector=values,
     )
 
 
