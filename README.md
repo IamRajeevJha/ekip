@@ -31,6 +31,26 @@ To use PostgreSQL, start the included database with `docker compose up -d postgr
 
 Open `http://127.0.0.1:8000/docs` for Swagger UI or `http://127.0.0.1:8000/redoc` for ReDoc. The API base path is `/api/v1`; document routes are under `/api/v1/documents`.
 
+## Module 2: Document Chunking
+
+`POST /api/v1/chunking/preview` splits extracted document text. This endpoint accepts text so the caller can connect its parser/extractor and chunking configuration at runtime. Use `strategy: "auto"` (the default) to choose Markdown-aware chunking for `.md` files, code-aware chunking for known source-code extensions, or recursive prose chunking otherwise. You can set a strategy explicitly: `fixed_size`, `token` (word-count chunks), `sentence`, `paragraph`, `recursive`, `markdown`, `code`, or `semantic` (sentence grouping by lexical similarity; no model downloads or external embedding service required).
+
+Per-document defaults can be supplied in `document_metadata.chunking`; top-level request fields override those values. Example:
+
+```json
+{
+  "text": "First paragraph.\n\nSecond paragraph.",
+  "file_name": "handbook.txt",
+  "document_metadata": {
+    "chunking": {"strategy": "paragraph", "chunk_size": 1000, "chunk_overlap": 100}
+  }
+}
+```
+
+The response includes the chosen strategy, total chunk count, chunk text, character offsets, and strategy metadata. `GET /api/v1/chunking/strategies` lists supported choices. Swagger documents both endpoints. This module chunks extracted text; parsing binary PDF/Office documents is outside this endpoint's scope.
+
+Chunking algorithms use a strategy interface in `app/services/chunking_strategies.py`. To add a strategy, implement `ChunkingStrategy.split(text, options)` and register the instance with `ChunkingService.register_strategy`; the strategy catalog and API then recognize its name without adding dispatch logic to the service.
+
 ### Run API tests
 
 Install development dependencies and run the same test suite used by GitHub Actions:
